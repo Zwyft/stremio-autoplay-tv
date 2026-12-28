@@ -1,0 +1,19 @@
+# local scratch, logs, screenshots, APK copies (the APKs live on GitHub Releases)
+.tmp/
+build/
+dist/
+*.log
+.freebuff/
+
+# build toolchain: not in git (download separately, see README). toolchain/src and toolchain/prebuilt-libs ARE in git.
+toolchain/android-ndk/
+toolchain/android-sdk/
+toolchain/android-user/
+toolchain/downloads/
+toolchain/gradle/
+toolchain/gradle-home/
+toolchain/home/
+toolchain/keys/
+
+# the upstream checkout's git data (this repository is the fork's own tree)
+app/.git/

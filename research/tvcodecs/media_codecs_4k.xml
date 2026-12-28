@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<MediaCodecs>
+    <Settings>
+        <Setting name="max-video-encoder-input-buffers" value="4" />
+        <Setting name="supports-multiple-secure-codecs" value="false" />
+        <Setting name="supports-secure-with-non-secure-codec" value="true" />
+        <Domain name="telephony" enabled="false" />
+        <Domain name="tv" enabled="true" />
+        <Variant name="slow-cpu" enabled="true" />
+    </Settings>
+
+    <Include href="media_codecs_realtek_video_4k.xml" />
+    <Include href="media_codecs_realtek_video_dolby_vision_4k.xml" />
+    <Include href="media_codecs_realtek_audio_basic.xml" />
+    <Include href="media_codecs_realtek_audio_dolby.xml" />
+</MediaCodecs>
