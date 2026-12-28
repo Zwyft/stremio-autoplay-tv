@@ -36,7 +36,19 @@ Technical details for Stremio Autoplay: what changed from Stremio Origin, how it
 - APKs: `aapt2 dump badging` (label, package, single ABI), `apksigner verify` (v1+v2, signer CN=Stremio Autoplay).
 - On the TCL G10 (192.168.4.33:5555): `adb install -r` succeeded, `primaryCpuAbi=armeabi-v7a`; launched: Home built, `[caps] maxRes=1080 ... lowRam=1 ... ramMb=1864 ... panelRes=2160`, speed 140 Mbps. Settings showed "Play the best stream automatically" ON, "Set for 140 Mbps", no Language page. The user's account addons synced (9), and the user played a title: a 1080p HEVC direct (Premiumize) stream, picture running after 2.7 s.
 - Live TV art (TCL G10): Home's Live TV row, All channels (8720 channels, 47 catalogs) and the hero/preview box show per-channel match cards and channel logo cards (e.g. ABC 7 Chicago, A&E, FOX, CBS, NBA match cards) instead of the Luffy badge; the player's loading art showed the A&E channel card while tuning. The Nuvio sport replay catalog covers ("Football Replays" etc.) still use the addon's own sport posters (Luffy with the sport's name) because that is the poster the addon supplies for those entries.
-- In-app update from GitHub Releases (TCL G10): see the latest release notes.
+- In-app update from GitHub Releases (TCL G10, 1.2.2-autoplay → 1.2.3-autoplay): the app found release `v1.2.3`
+  (`[update] 1.2.3 available (running 1.2.2-autoplay)`), showed the "Update available 1.2.3" pill in the top bar,
+  a dot on Settings, the "Version 1.2.3 is available" badge, the release notes ("What's new in 1.2.3") and the
+  "Install version 1.2.3" and "Check for updates" rows in Settings › About. Pressing Install on the first run opened
+  the TV's "Install unknown apps" list; after allowing it (set during the test with
+  `adb shell appops set app.stremioorigin.tv REQUEST_INSTALL_PACKAGES allow`) and going back, the app downloaded
+  `stremio-autoplay-armv7-1.2.3.apk` from GitHub by itself, checked its SHA-256, the package installer showed
+  "Installing…" then "App installed.", and the app reopened itself via `UpdatedReceiver` (log:
+  `[start] the last session ended: an update, in the back`), `ready in 2519 ms`, `[update] up to date`.
+  `dumpsys package` after it: `versionName=1.2.3-autoplay`, `versionCode=10204`; account addons still synced (9).
+  The armv7 APK embeds the prefix `stremio-autoplay-armv7-`, the arm64 APK `stremio-autoplay-arm64-`
+  (checked in `libmain.so`), so each TV only accepts its own ABI's asset. The 64-bit update path is the same code
+  and was not run on a 64-bit TV. On this TV the app now has install permission, so later updates skip the list.
 
 ## Not verified / needs you
 
