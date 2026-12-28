@@ -179,7 +179,7 @@ git add -u
 
 if ! bash scripts/fork-guard.sh; then
   git reset --hard "$PRE" >/dev/null
-  [ -e app/assets/i18n ] && [ -z "$(git ls-files -- app/assets/i18n)" ] && rm -rf app/assets/i18n
+  if [ -e app/assets/i18n ] && [ -z "$(git ls-files -- app/assets/i18n)" ]; then rm -rf app/assets/i18n; fi
   echo "[sync] the fork guard failed: the merge was dropped, nothing was changed" >&2
   exit 1
 fi

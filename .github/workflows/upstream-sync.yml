@@ -73,7 +73,7 @@ jobs:
             exit 1
           fi
           # Android platform 36 and build-tools 36.0.0 (the app's compileSdk and build tools)
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -1 || true)"
           need=""
           [ -d "$ANDROID_HOME/platforms/android-36" ] || need="$need platforms;android-36"
           [ -d "$ANDROID_HOME/build-tools/36.0.0" ] || need="$need build-tools;36.0.0"
@@ -82,7 +82,7 @@ jobs:
           [ -d "$ANDROID_HOME/ndk/28.2.13676358" ] || need="$need ndk;28.2.13676358"
           if [ -n "$need" ]; then
             if [ -z "$SDKMANAGER" ]; then echo "::error::sdkmanager not found under $ANDROID_HOME/cmdline-tools"; exit 1; fi
-            yes | "$SDKMANAGER" $need >/dev/null
+            ( yes || true ) | "$SDKMANAGER" $need >/dev/null
           fi
           mkdir -p toolchain
           ln -sfn "$ANDROID_HOME/ndk/28.2.13676358" toolchain/android-ndk
