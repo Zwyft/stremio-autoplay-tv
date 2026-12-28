@@ -1,0 +1,20 @@
+# Files of the Stremio Origin source that this fork keeps with LF line endings.
+# When a new upstream snapshot is made (scripts/upstream-sync.sh), these files are
+# stored with LF in the snapshot commit too, so a plain CRLF -> LF change in the
+# fork is not seen as a whole-file change by the 3-way merge.
+androidtv/app/build.gradle
+androidtv/app/src/main/AndroidManifest.xml
+androidtv/app/src/main/java/app/stremioorigin/tv/MainActivity.java
+androidtv/app/src/main/res/values/strings.xml
+pkg/appinfo.json
+src/main.c
+src/core/applog.c
+src/core/best.c
+src/core/best.h
+src/core/i18n.c
+src/core/stremio.c
+src/core/update.c
+src/platform/androidtv/plat_atv.c
+src/screens/player.c
+src/screens/settings.c
+src/screens/welcome.c

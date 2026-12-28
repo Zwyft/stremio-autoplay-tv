@@ -9,9 +9,14 @@ WS="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$WS/app"
 TOOL="$WS/toolchain"
 NDK="$TOOL/android-ndk"
-NBIN="$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin"
 INC="$TOOL/src/include"
-PY="${PYTHON:-python}"
+# host tools: Git Bash on Windows (.exe, windows-x86_64) or Linux (GitHub Actions)
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) SB_HOST=windows-x86_64; SB_EXE=.exe ;;
+  *) SB_HOST=linux-x86_64; SB_EXE= ;;
+esac
+NBIN="$NDK/toolchains/llvm/prebuilt/$SB_HOST/bin"
+if [ -n "${PYTHON:-}" ]; then PY="$PYTHON"; elif command -v python >/dev/null 2>&1; then PY=python; else PY=python3; fi
 
 TARGET="${1:-}"
 CLEAN=0
@@ -22,7 +27,8 @@ case "$TARGET" in
   *) echo "usage: $0 armv7|arm64 [--clean]" >&2; exit 2 ;;
 esac
 
-export TMP="$WS/.tmp" TMPDIR="$WS/.tmp" TEMP="D:\\stremio-android-tv-autoplay\\.tmp"
+export TMP="$WS/.tmp" TMPDIR="$WS/.tmp"
+if [ "$SB_HOST" = windows-x86_64 ]; then export TEMP='D:\stremio-android-tv-autoplay\.tmp'; else export TEMP="$WS/.tmp"; fi
 mkdir -p "$WS/.tmp"
 cd "$APP"
 
@@ -35,11 +41,11 @@ for f in libSDL2.so libcurl.so; do
   [ -f "$B/deps/lib/$f" ] || cp "$TOOL/prebuilt-libs/lib/$ABI/$f" "$B/deps/lib/$f"
 done
 
-CC="$NBIN/clang.exe --target=$TRIPLE -fPIC"
-CXX="$NBIN/clang++.exe --target=$TRIPLE -fPIC"
-AR="$NBIN/llvm-ar.exe"
-STRIP="$NBIN/llvm-strip.exe"
-NM="$NBIN/llvm-nm.exe"
+CC="$NBIN/clang$SB_EXE --target=$TRIPLE -fPIC"
+CXX="$NBIN/clang++$SB_EXE --target=$TRIPLE -fPIC"
+AR="$NBIN/llvm-ar$SB_EXE"
+STRIP="$NBIN/llvm-strip$SB_EXE"
+NM="$NBIN/llvm-nm$SB_EXE"
 OPT="-O2 -fno-strict-aliasing -ffunction-sections -fdata-sections -gline-tables-only"
 APPID="app.stremioorigin.tv"
 TP=third_party

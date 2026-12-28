@@ -95,3 +95,23 @@ Repository layout: `app/` is the Stremio Origin Android TV source with this fork
 1. Edit `version` in `app/pkg/appinfo.json` (for example `1.2.4`).
 2. Commit the change.
 3. Run `bash scripts/release.sh notes.txt`. It builds both APKs and uploads them to a new GitHub Release `v1.2.4`.
+
+## Upstream sync (merge new Stremio Origin versions)
+
+The fork gets the changes of its upstream, [stremio-origin/androidtv](https://github.com/stremio-origin/androidtv) (branch `main`), while its own features stay.
+
+- **`upstream` branch:** one snapshot commit per upstream state, holding the upstream source under `app/`. The files in `scripts/upstream-lf.txt` are stored with LF line endings there, as this fork keeps them, so a line-ending change is not seen as a whole-file change. `main` is linked to the first snapshot by a merge commit (`-s ours`), so merging the snapshot branch into `main` is a normal git 3-way merge: the upstream changes since the last snapshot are applied onto the fork. Upstream commits are stored as `Upstream-Commit: <sha>` in the snapshot message.
+- **`scripts/upstream-sync.sh`:** fetch upstream, write the new snapshot, merge it into `main`, then before the merge commit:
+  - `app/assets/i18n` is removed again (English only);
+  - the fork version is bumped in `app/pkg/appinfo.json` to `max(fork, upstream)` + 1 patch (only when upstream changed app code), the `-autoplay` version lines in `README.md` and `DEVELOPMENT.md` follow;
+  - `scripts/fork-guard.sh` checks that every fork feature is still in the tree (auto-pick scoring and TV probe in `best.c`, default addons, Home on start, English only, subtitles off by default, live TV channel art, GitHub updater with the `sameAppKey` guard, `-autoplay` version name, `stremio-autoplay-arm*` update names, no `assets/i18n`). It also builds and runs the scoring test `app/tests/best/autoplay_test.c` with the host C compiler when one works. If the guard fails, the merge is dropped.
+- **Conflicts:** a conflict in `app/pkg/appinfo.json` (the version line) and in `app/assets/i18n/` (files this fork removed) is resolved by the script. Any other conflict stops the merge and changes nothing; the new snapshot stays on branch `upstream`. Fix it by hand: `git merge upstream`, edit, `git add`, `git commit`.
+- **Commands:**
+  - `bash scripts/upstream-sync.sh --check` : exit 0 = up to date, exit 3 = upstream has new commits, changes nothing.
+  - `bash scripts/upstream-sync.sh` : merge, bump, guard, commit (nothing built or pushed).
+  - `bash scripts/upstream-sync.sh --build` : the same, then build both APKs into `dist/`.
+  - `bash scripts/upstream-sync.sh --push` : the same, then push `main` and `upstream` to origin.
+  - `bash scripts/upstream-sync.sh --release` : merge, build, push, and publish the GitHub release (notes = the upstream commits).
+- **GitHub Actions:** `.github/workflows/upstream-sync.yml` runs every day at 05:23 UTC (and on demand in the Actions tab). If upstream has new commits it runs `scripts/upstream-sync.sh --release` on an Ubuntu runner (Java 17, Android SDK, NDK r28c, Gradle 8.11.1). Docs-only upstream changes are merged but no APK is built or released.
+  The workflow needs four repository secrets: **Settings › Secrets and variables › Actions**:
+  `SB_KEYSTORE_B64` (`base64 -w0 toolchain/keys/autoplay.jks`), `SB_STORE_PASSWORD`, `SB_KEY_ALIAS`, `SB_KEY_PASSWORD` (the values are in `toolchain/keys/keystore.properties`). Without them the workflow stops before the merge: nothing is merged or published.
