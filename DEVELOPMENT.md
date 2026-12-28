@@ -51,9 +51,27 @@ Technical details for Stremio Autoplay: what changed from Stremio Origin, how it
   (checked in `libmain.so`), so each TV only accepts its own ABI's asset. The 64-bit update path is the same code
   and was not run on a 64-bit TV. On this TV the app now has install permission, so later updates skip the list.
 
+- In-app update from GitHub Releases (TCL G10, 1.2.3-autoplay → 1.2.4-autoplay, with the `sameAppKey` guard): the
+  app found release `v1.2.4` (one check 40 s after the release was published still answered "up to date": GitHub's
+  release list was cached that briefly; the next start found it), showed the "Update available 1.2.4" pill and, in
+  Settings › About, the "Version 1.2.4 is available" badge, the release notes and the "Install version 1.2.4" row.
+  Install (install permission already granted on this TV, so no unknown-apps list) downloaded
+  `stremio-autoplay-armv7-1.2.4.apk`, passed the SHA-256 check and `sameAppKey()` (package name + signing
+  certificate of the installed app), the system installer asked "Do you want to update this app?" and installed it.
+  The app reopened itself on 1.2.4 (`versionName=1.2.4-autoplay`, `versionCode=10205`): `ready in 928 ms`,
+  `[lib] sync: 157 titles on the account ... 157 in the library`, `[addons] sync: 9 on the account, 0 added, 0
+  removed, nothing changed`, `[update] up to date`, and the profile picker showed Jak. Data kept across the update.
+- Seen on the TCL G10 in 1.2.4: Settings › Playback shows "Auto-play next episode" ON (default); Settings › Player
+  Studio shows "Next episode card" (Large / Compact; preview "NEXT EPISODE · Starts in 9 s", buttons "Next
+  episode" and "Watch credits") and "Skip intro and recap" (Auto checked / Show / Off; preview pill "Skip intro").
+  The skip pill and the end card during real playback were not watched by me (no title was played on purpose);
+  those paths are the Origin ones, unchanged.
+
 ## Not verified / needs you
 
 - No movie or show was played by me on either TV (per request). Real playback (stream start, buffering, subtitles toggle, controls) is tested by the user, not here.
+- Not tested adversarially: an update APK signed with another key or another package name was not offered to the
+  app. Java `sameAppKey()` deletes such a file before the installer opens, and Android itself refuses it too.
 - The 64-bit APK (`stremio-autoplay-arm64.apk`) has not been installed anywhere yet (the other TV is not reachable from here). Sideload it on the 64-bit 4K TV; it updates itself from the same GitHub releases from then on.
 - The TV that still runs `1.2.1-autoplay` must get `1.2.2-autoplay` (or newer) once by sideload/Downloader; only builds from 1.2.2 on have the GitHub updater.
 - Accounts/keys: none needed. Optional: Stremio sign-in (Settings › Sign in) to sync library/addons; Real-Debrid (or another debrid) inside Torrentio for direct links (Torrentio setting on the addon's own page/config URL); Trakt under Settings › Trakt. Torrentio torrents need peers and an ISP that allows BitTorrent.
