@@ -197,6 +197,30 @@ public class MainActivity extends SDLActivity {
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) return;
         askUrl = null; askSha = null; log("[update] the leave to install apps given: the download starts"); download(this, u, h);
     }
+    /* An update installs over this app: Android replaces the code and keeps all of the app's data (account, addons
+       the user added, library, Continue Watching, profiles, Home Studio rows, settings). As a further guard, before
+       the installer opens the downloaded APK must have this app's package name and the same signing key as the
+       installed app; anything else (another key, another package) is deleted and never installed. */
+    private static java.util.List<String> signerDigests(android.content.pm.PackageInfo pi) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            android.content.pm.Signature[] ss = null;
+            if (Build.VERSION.SDK_INT >= 28 && pi.signingInfo != null) ss = pi.signingInfo.getApkContentsSigners(); else ss = pi.signatures;
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            if (ss != null) for (android.content.pm.Signature s : ss) { StringBuilder b = new StringBuilder(); for (byte x : md.digest(s.toByteArray())) b.append(String.format(Locale.ROOT, "%02x", x)); out.add(b.toString()); }
+        } catch (Throwable e) { }
+        java.util.Collections.sort(out); return out;
+    }
+    private static boolean sameAppKey(MainActivity a, File apk) {
+        try {
+            android.content.pm.PackageManager pm = a.getPackageManager();
+            int fl = Build.VERSION.SDK_INT >= 28 ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES : android.content.pm.PackageManager.GET_SIGNATURES;
+            android.content.pm.PackageInfo cur = pm.getPackageInfo(a.getPackageName(), fl), neu = pm.getPackageArchiveInfo(apk.getAbsolutePath(), fl);
+            if (neu == null || !a.getPackageName().equals(neu.packageName)) return false;
+            java.util.List<String> c = signerDigests(cur), n = signerDigests(neu);
+            return !c.isEmpty() && c.equals(n);
+        } catch (Throwable e) { return false; }
+    }
     private static void download(final MainActivity a, final String url, final String sha) {
         if (updRunning) return; updRunning = true;
         new Thread(() -> {
@@ -216,6 +240,8 @@ public class MainActivity extends SDLActivity {
                 }
                 StringBuilder hex = new StringBuilder(); for (byte x : md.digest()) hex.append(String.format(Locale.ROOT, "%02x", x));
                 if (!hex.toString().equalsIgnoreCase(sha)) { apk.delete(); updFail("The download does not match its checksum"); return; }
+                if (!sameAppKey(a, apk)) { apk.delete(); updFail("The update is not signed with this app's key: nothing was installed"); return; }
+                log("[update] the APK is checked: same package, same signing key, " + apk.length() + " bytes");
                 updSay("Installing…", -1);
                 install(a, apk);
             } catch (Throwable e) { updFail("The update failed: " + e.getMessage()); }

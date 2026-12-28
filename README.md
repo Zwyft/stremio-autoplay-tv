@@ -71,14 +71,16 @@ TV probe, code paths and test results: [DEVELOPMENT.md](DEVELOPMENT.md).
 - **Check:** about 8 s after start, then every 6 h while open, at `api.github.com/repos/Zwyft/stremio-autoplay-tv/releases`.
 - **Download:** only the asset for your TV's processor (`stremio-autoplay-armv7-<version>.apk` or `stremio-autoplay-arm64-<version>.apk`), with the SHA-256 from the release checked.
 - **Notice:** an **Update available** pill beside Settings, a dot on Settings, and an **Install version** row under **Settings › About** (plus **Check for updates**). If the TV has not allowed installs yet, the app opens **Install unknown apps** once; turn it on, go back, and the download starts.
-- **Install:** the system installer asks you to confirm. The same key signs the update, so it installs over the old app and keeps account, addons and settings.
+- **Install:** the system installer asks you to confirm. The same key signs the update, so it installs over the old app. Android keeps all app data: account, addons you added, library, Continue Watching, profiles, Home Studio rows and settings. The update only replaces the app's code.
+- **Guard:** before the installer opens, the app checks that the APK has the same package name and the same signing key as the installed app. An APK that fails is deleted and not installed. Only releases of `Zwyft/stremio-autoplay-tv` are read.
+- **Fork features stay:** auto-pick, the live TV art fix and every other change in this repository are in every release. Your own change stays when it is committed to this repository and published with `scripts/release.sh`.
 - **Needs** `1.2.2-autoplay` or newer. Older builds (for example `1.2.1-autoplay`) need one manual sideload of a newer APK first.
 
 ## Good to know
 
 - **Optional:** Stremio sign-in (Settings › Sign in) syncs library and addons. Real-Debrid or another debrid inside Torrentio gives direct links. Trakt is under Settings › Trakt.
 - **Torrents need peers** and an ISP that allows BitTorrent.
-- **Current source version:** `1.2.3-autoplay` (versionCode 10204).
+- **Current source version:** `1.2.4-autoplay` (versionCode 10205).
 
 ## Build from source
 
