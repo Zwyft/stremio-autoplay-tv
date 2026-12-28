@@ -22,6 +22,26 @@ chip and internet line, then starts the best one.</p>
 
 </div>
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screens/home.jpg" width="860" alt="Home screen of Stremio Autoplay: hero, Continue Watching and the Live TV row with channel art">
+  <br>
+  <sub><b>Home</b> — hero, Continue Watching and the Live TV row</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screens/streams.jpg" width="860" alt="Stream list for Jumanji: Open World, with the Best fit for this TV row on top">
+  <br>
+  <sub><b>Best fit for this TV</b> — hold OK on Play in a movie or show to open the stream list</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screens/live.jpg" width="860" alt="All channels page: each live channel shows its own match card, team crest or channel logo">
+  <br>
+  <sub><b>Live TV art</b> — each channel shows its own match card, crest or logo</sub>
+</p>
+
 ## Download
 
 | APK | For | Size |
@@ -39,7 +59,7 @@ chip and internet line, then starts the best one.</p>
 
 | | |
 | --- | --- |
-| **One-press play** — Press Play; the app ranks streams and starts the best. Hold **OK** for the full list. | **Built for your TV** — Reads resolution, HDR (HDR10, HLG, HDR10+, Dolby Vision), codecs (H.264, HEVC, VP9, AV1), audio and RAM. |
+| **One-press play** — Press Play; the app ranks streams and starts the best. Hold **OK** on Play to see the stream list, with the best fit on top. | **Built for your TV** — Reads resolution, HDR (HDR10, HLG, HDR10+, Dolby Vision), codecs (H.264, HEVC, VP9, AV1), audio and RAM. |
 | **Smart ranking** — Skips fake, camera, hardcoded-subtitle and too-heavy copies. Prefers your TV's resolution, English audio and healthy seeds. | **Knows your line speed** — Runs a speed test once on first start and only picks streams that fit. |
 | **Opens on Home** — No login, tour or sign-in screen. Stremio account sync is optional. | **Subtitles off by default** — Turn on any soft or embedded track from the player menu. |
 | **Live TV art** — Live channels show their own match cards, crests and logos, not the addon's shared badge. | **Self-updates** — Checks the SHA-256 and installs the GitHub release over itself. Your data stays. |
