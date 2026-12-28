@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 220" width="940" height="220" role="img" aria-labelledby="tp">
+  <title id="tp">How Stremio Autoplay picks a stream: Press Play, read your TV, drop the rest, rank what is left, play the best stream.</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1F1942"/>
+      <stop offset="1" stop-color="#120E24"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#251E4A"/>
+      <stop offset="1" stop-color="#1A1436"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7867F3"/>
+      <stop offset="1" stop-color="#5846D9"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="939" height="219" rx="16" fill="url(#bg)" stroke="#332B5C"/>
+
+  <g font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" text-anchor="middle">
+    <g fill="none" stroke="#7E70F2" stroke-width="2" stroke-linecap="round">
+      <path d="M149 97 H162.5"/>
+      <path d="M331.5 97 H345"/>
+      <path d="M558 97 H571.5"/>
+      <path d="M764.5 97 H778"/>
+    </g>
+    <g fill="#7E70F2">
+      <path d="M162.5 91 L170 97 L162.5 103 Z"/>
+      <path d="M345 91 L352.5 97 L345 103 Z"/>
+      <path d="M571.5 91 L579 97 L571.5 103 Z"/>
+      <path d="M778 91 L785.5 97 L778 103 Z"/>
+    </g>
+
+    <rect x="26" y="38" width="118" height="118" rx="14" fill="url(#accent)"/>
+    <text x="85" y="95" font-size="16" font-weight="700" fill="#FFFFFF">Press Play</text>
+    <text x="85" y="115" font-size="12" fill="#E3DEFF">movie or episode</text>
+
+    <rect x="174.5" y="38" width="152" height="118" rx="14" fill="url(#card)" stroke="#3D336B"/>
+    <text x="250.5" y="76" font-size="16" font-weight="700" fill="#FFFFFF">Read your TV</text>
+    <text x="250.5" y="96" font-size="12" fill="#B9B1D9">resolution · HDR</text>
+    <text x="250.5" y="113" font-size="12" fill="#B9B1D9">codecs · audio · RAM</text>
+    <text x="250.5" y="130" font-size="12" fill="#B9B1D9">line speed</text>
+
+    <rect x="357" y="38" width="196" height="118" rx="14" fill="url(#card)" stroke="#3D336B"/>
+    <text x="455" y="76" font-size="16" font-weight="700" fill="#FFFFFF">Drop the rest</text>
+    <text x="455" y="96" font-size="12" fill="#B9B1D9">camera · fakes · burned subs</text>
+    <text x="455" y="113" font-size="12" fill="#B9B1D9">unsupported codecs</text>
+    <text x="455" y="130" font-size="12" fill="#B9B1D9">too heavy for the box</text>
+
+    <rect x="583.5" y="38" width="176" height="118" rx="14" fill="url(#card)" stroke="#3D336B"/>
+    <text x="671.5" y="76" font-size="16" font-weight="700" fill="#FFFFFF">Rank what is left</text>
+    <text x="671.5" y="96" font-size="12" fill="#B9B1D9">own resolution › source</text>
+    <text x="671.5" y="113" font-size="12" fill="#B9B1D9">HDR / DV › English audio</text>
+    <text x="671.5" y="130" font-size="12" fill="#B9B1D9">seeds › line speed</text>
+
+    <rect x="790" y="38" width="124" height="118" rx="14" fill="url(#accent)"/>
+    <text x="852" y="95" font-size="16" font-weight="700" fill="#FFFFFF">Play</text>
+    <text x="852" y="115" font-size="12" fill="#E3DEFF">best stream starts</text>
+
+    <text x="470" y="190" font-size="12" fill="#8F87B3">The TV check runs once on first start and is stored.</text>
+  </g>
+</svg>

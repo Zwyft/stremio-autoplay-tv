@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 220" width="940" height="220" role="img" aria-labelledby="tu">
+  <title id="tu">In-app updates: Check, update pill, press Install, download with SHA-256 check, updated with data kept.</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1F1942"/>
+      <stop offset="1" stop-color="#120E24"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#251E4A"/>
+      <stop offset="1" stop-color="#1A1436"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7867F3"/>
+      <stop offset="1" stop-color="#5846D9"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="939" height="219" rx="16" fill="url(#bg)" stroke="#332B5C"/>
+
+  <g font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" text-anchor="middle">
+    <g fill="none" stroke="#7E70F2" stroke-width="2" stroke-linecap="round">
+      <path d="M195 97 H234.3"/>
+      <path d="M440.3 97 H479.6"/>
+      <path d="M685.6 97 H724.9"/>
+    </g>
+    <g fill="#7E70F2">
+      <path d="M234.3 91 L241.8 97 L234.3 103 Z"/>
+      <path d="M479.6 91 L487.1 97 L479.6 103 Z"/>
+      <path d="M724.9 91 L732.4 97 L724.9 103 Z"/>
+    </g>
+
+    <rect x="26" y="38" width="164" height="118" rx="14" fill="url(#accent)"/>
+    <text x="108" y="85" font-size="16" font-weight="700" fill="#FFFFFF">Check</text>
+    <text x="108" y="105" font-size="12" fill="#E3DEFF">about 8 s after start</text>
+    <text x="108" y="122" font-size="12" fill="#E3DEFF">then every 6 h</text>
+
+    <rect x="245.3" y="38" width="190" height="118" rx="14" fill="url(#card)" stroke="#3D336B"/>
+    <text x="340.3" y="85" font-size="16" font-weight="700" fill="#FFFFFF">Update pill</text>
+    <text x="340.3" y="105" font-size="12" fill="#B9B1D9">beside Settings</text>
+    <text x="340.3" y="122" font-size="12" fill="#B9B1D9">Install row in About</text>
+
+    <rect x="490.6" y="38" width="190" height="118" rx="14" fill="url(#card)" stroke="#3D336B"/>
+    <text x="585.6" y="85" font-size="16" font-weight="700" fill="#FFFFFF">Press Install</text>
+    <text x="585.6" y="105" font-size="12" fill="#B9B1D9">right APK for your TV</text>
+    <text x="585.6" y="122" font-size="12" fill="#B9B1D9">SHA-256 checked</text>
+
+    <rect x="735.9" y="38" width="178" height="118" rx="14" fill="url(#accent)"/>
+    <text x="824.9" y="85" font-size="16" font-weight="700" fill="#FFFFFF">Updated</text>
+    <text x="824.9" y="105" font-size="12" fill="#E3DEFF">system installer</text>
+    <text x="824.9" y="122" font-size="12" fill="#E3DEFF">same key · data kept</text>
+
+    <text x="470" y="190" font-size="12" fill="#8F87B3">Needs 1.2.2-autoplay or newer · downloads from GitHub Releases (Zwyft/stremio-autoplay-tv)</text>
+  </g>
+</svg>
