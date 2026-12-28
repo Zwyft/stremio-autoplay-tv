@@ -1,0 +1,4 @@
+# Shell scripts and the workflow must keep LF line endings on every machine (Git Bash on Windows included).
+*.sh text eol=lf
+scripts/* text eol=lf
+.github/workflows/* text eol=lf

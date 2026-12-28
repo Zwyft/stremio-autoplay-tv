@@ -66,8 +66,31 @@ Technical details for Stremio Autoplay: what changed from Stremio Origin, how it
   episode" and "Watch credits") and "Skip intro and recap" (Auto checked / Show / Off; preview pill "Skip intro").
   The skip pill and the end card during real playback were not watched by me (no title was played on purpose);
   those paths are the Origin ones, unchanged.
+- Upstream sync tested locally (git 2.56, Windows) on copies of this repository against a fake upstream (a root
+  commit with the tree of Stremio Origin `2cd347d`, then test commits):
+  - `--check` exits 3 and lists the new commits; a second run exits 0 (`up to date: Stremio Origin ... is already merged`).
+  - A code change upstream (version 1.2.5 in `pkg/appinfo.json`, a new file, an edit in `src/core/net.c`, an edit in
+    `assets/i18n/ar.json`): merged cleanly, `app/assets/i18n` removed again, version `1.2.4` -> `1.2.6`
+    (versionCode 10207 = max(fork, upstream) + 1 patch), the version lines in README and DEVELOPMENT updated,
+    the new upstream file and edit present, fork code untouched, `scripts/fork-guard.sh` passed.
+  - A README-only upstream commit: merged with no version bump.
+  - An upstream edit on a line the fork changed (`src/core/applog.c`): the script stops with `CONFLICT:
+    Stremio Origin changed lines that this fork also changed`, nothing changes, the worktree stays clean, and the
+    new snapshot waits on branch `upstream`.
+  - Removing a fork marker from a file (`live_logo_shared` in `live.h`) makes `scripts/fork-guard.sh` exit 1.
 
 ## Not verified / needs you
+
+- `.github/workflows/upstream-sync.yml` has not run on GitHub yet. It needs four repository secrets: **Settings ›
+  Secrets and variables › Actions** `SB_KEYSTORE_B64` (`base64 -w0 toolchain/keys/autoplay.jks`),
+  `SB_STORE_PASSWORD`, `SB_KEY_ALIAS`, `SB_KEY_PASSWORD` (values in `toolchain/keys/keystore.properties`). Until they
+  are added the workflow stops at its signing step and nothing is merged or published. First run: Actions tab ›
+  Upstream sync › Run workflow.
+- The Linux path of `scripts/build-native.sh` / `build-apk.sh` / `release.sh` (the one the GitHub Action uses: NDK
+  `linux-x86_64`, Java/SDK/Gradle from the runner) has not been run here; this machine is Windows. `release.sh
+  --build-only` was run on Windows (both ABIs).
+- The host scoring test inside `scripts/fork-guard.sh` was skipped here (no working host C compiler on this Windows
+  machine); it runs on the Ubuntu runner of the workflow.
 
 - No movie or show was played by me on either TV (per request). Real playback (stream start, buffering, subtitles toggle, controls) is tested by the user, not here.
 - Not tested adversarially: an update APK signed with another key or another package name was not offered to the
