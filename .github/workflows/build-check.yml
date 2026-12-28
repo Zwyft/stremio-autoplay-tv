@@ -1,0 +1,74 @@
+name: Build check
+
+# Runs on every push to main. Checks that the fork's features are still present (scripts/fork-guard.sh),
+# runs the stream scoring test, then builds libmain.so and the release APK for the 32-bit and 64-bit TVs
+# on Linux. Nothing is signed, uploaded or published: no signing key is used, so the APK stays unsigned.
+# (The Upstream sync workflow builds with the fork's key and publishes the release.)
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Fork guard
+        run: bash scripts/fork-guard.sh
+
+      - name: Scoring test
+        run: |
+          set -euo pipefail
+          mkdir -p .tmp/ci
+          cc -std=c11 -D_GNU_SOURCE -DSB_BEST_PURE -I app/src -I app/third_party/cjson \
+            app/tests/best/autoplay_test.c app/src/core/best.c app/third_party/cjson/cJSON.c -lm \
+            -o .tmp/ci/autoplay_test
+          .tmp/ci/autoplay_test
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK, NDK and Gradle
+        run: |
+          set -euo pipefail
+          # Android platform 36 and build-tools 36.0.0 (the app's compileSdk and build tools)
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -1 || true)"
+          need=""
+          [ -d "$ANDROID_HOME/platforms/android-36" ] || need="$need platforms;android-36"
+          [ -d "$ANDROID_HOME/build-tools/36.0.0" ] || need="$need build-tools;36.0.0"
+          [ -d "$ANDROID_HOME/platform-tools" ] || need="$need platform-tools"
+          # NDK r28c, the version the native build was made with (newer runner images do not ship it)
+          [ -d "$ANDROID_HOME/ndk/28.2.13676358" ] || need="$need ndk;28.2.13676358"
+          if [ -n "$need" ]; then
+            if [ -z "$SDKMANAGER" ]; then echo "::error::sdkmanager not found under $ANDROID_HOME/cmdline-tools"; exit 1; fi
+            ( yes || true ) | "$SDKMANAGER" $need >/dev/null
+          fi
+          mkdir -p toolchain
+          ln -sfn "$ANDROID_HOME/ndk/28.2.13676358" toolchain/android-ndk
+          # Gradle 8.11.1, the version the APK build was made with
+          if [ ! -x toolchain/gradle/gradle-8.11.1/bin/gradle ]; then
+            mkdir -p toolchain/downloads toolchain/gradle
+            curl -fsSL -o toolchain/downloads/gradle-8.11.1-bin.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip
+            unzip -q -o toolchain/downloads/gradle-8.11.1-bin.zip -d toolchain/gradle
+          fi
+
+      - name: Build libmain.so and the APK for both ABIs (unsigned, not published)
+        run: |
+          set -euo pipefail
+          bash scripts/build-native.sh armv7
+          bash scripts/build-native.sh arm64
+          bash scripts/build-apk.sh armeabi-v7a
+          bash scripts/build-apk.sh arm64-v8a
