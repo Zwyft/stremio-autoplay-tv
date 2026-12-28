@@ -5,6 +5,10 @@ dist/
 *.log
 .freebuff/
 
+# python bytecode
+__pycache__/
+*.pyc
+
 # build toolchain: not in git (download separately, see README). toolchain/src and toolchain/prebuilt-libs ARE in git.
 toolchain/android-ndk/
 toolchain/android-sdk/
