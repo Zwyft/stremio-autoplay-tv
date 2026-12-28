@@ -165,6 +165,9 @@ if [ -e app/assets/i18n ] || [ -n "$(git ls-files -- app/assets/i18n)" ]; then
   say "app/assets/i18n removed again (English only)"
 fi
 
+# an appinfo.json conflict takes upstream's file (which says "Stremio Origin"): put the fork's name back
+sed -i -E 's/("vendor"[[:space:]]*:[[:space:]]*")[^"]*(")/\1Stremio Autoplay\2/; s/("title"[[:space:]]*:[[:space:]]*")[^"]*(")/\1Stremio Autoplay\2/' app/pkg/appinfo.json
+
 if [ "$CODE_CHANGED" = 1 ]; then
   sed -i -E 's/("version"[[:space:]]*:[[:space:]]*")[^"]*(")/\1'"$NEWVER"'\2/' app/pkg/appinfo.json
   for doc in README.md DEVELOPMENT.md; do
