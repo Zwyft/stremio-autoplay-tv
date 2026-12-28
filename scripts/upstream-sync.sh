@@ -130,7 +130,8 @@ IFS=. read -r VM Vm Vp <<< "$MAXVER"
 NEWP=$((Vp+1)); NEWVER="$VM.$Vm.$NEWP"; VCODE=$((VM*10000+Vm*100+NEWP+1))
 CODE_CHANGED=1
 if git cat-file -e "$PREV_UP^{commit}" 2>/dev/null; then
-  if [ -z "$(git diff --name-only "$PREV_UP" "$UPSHA" -- app/src app/androidtv app/pkg app/assets app/third_party app/tests app/tools)" ]; then CODE_CHANGED=0; fi
+  # code paths of the upstream source (app/README.md and app/docs are documentation only)
+  if [ -z "$(git diff --name-only "$PREV_UP" "$UPSHA" -- src androidtv pkg assets third_party tests tools)" ]; then CODE_CHANGED=0; fi
 fi
 
 # --- snapshot commit and the 3-way merge into main ---
