@@ -1,130 +1,113 @@
-# Stremio Autoplay for Android TV
+<div align="center">
 
-A fork of [stremio-origin/androidtv](https://github.com/stremio-origin/androidtv) v1.2.1 (GPL-3.0) that picks and
-starts the best stream for the TV by itself. Built from the official Stremio core/addon sources that are open
-(`Stremio/stremio-core`, `Stremio/stremio-addon-sdk`, plus the origin Android TV client; the official Stremio TV app
-is closed source and has no open GitHub repo).
+<img src="app/androidtv/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" alt="Stremio Autoplay icon">
 
-## Download (GitHub Releases)
+<h1>Stremio Autoplay for Android TV</h1>
 
-All versions: **<https://github.com/Zwyft/stremio-autoplay-tv/releases>**
+<p><strong>Press Play. The best stream starts by itself.</strong></p>
 
-| APK | For | Direct link (always the newest version) |
-| --- | --- | --- |
-| `stremio-autoplay-armv7.apk` (~19.5 MB) | 32-bit TVs (TCL G10, Android 14, 1.8 GB RAM) | <https://github.com/Zwyft/stremio-autoplay-tv/releases/latest/download/stremio-autoplay-armv7.apk> |
-| `stremio-autoplay-arm64.apk` (~20.2 MB) | 64-bit TVs (4K / HDR / Dolby Vision) | <https://github.com/Zwyft/stremio-autoplay-tv/releases/latest/download/stremio-autoplay-arm64.apk> |
+<p>A Stremio client for Android TV that scores every stream for your TV's screen,<br>
+chip and internet line, then starts the best one.</p>
 
-- **Both APKs have the same overhaul.** They are built from the same source tree (same C core, same Java code, same
-  defaults and fixes). The only differences: the native libraries inside are `armeabi-v7a` (32-bit) or `arm64-v8a`
-  (64-bit), and at run time the TV probe allows 4K only on a 64-bit box with a 4K panel and a 4K decoder. The 32-bit
-  APK is capped at 1080p (`lowRam`); everything else (auto-pick, ranking, subtitles off, live TV art, updates) is
-  the same.
-- Package: `app.stremioorigin.tv` (installs beside official Stremio `com.stremio.one`), label **Stremio Autoplay**.
-  Current version: `1.2.3-autoplay` (versionCode 10204); `1.2.2-autoplay` was the first release with the GitHub
-  updater.
-- Each release has the versioned files the app's updater looks for
-  (`stremio-autoplay-armv7-<version>.apk`, `stremio-autoplay-arm64-<version>.apk`) and the two fixed-name copies
-  used by the "latest" links above.
-- Signed with the key in `toolchain/keys/autoplay.jks` (kept out of git). Keep that key: every update must be
-  signed with the same key.
+<p>
+  <a href="https://github.com/Zwyft/stremio-autoplay-tv/releases/latest"><img src="https://img.shields.io/github/v/release/Zwyft/stremio-autoplay-tv?style=for-the-badge&label=release&color=5B4BE0" alt="Latest release"></a>
+  <a href="app/LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-5B4BE0?style=for-the-badge" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/Android%20TV-5.0%2B-5B4BE0?style=for-the-badge" alt="Android TV 5.0+">
+</p>
 
-## Updates (in the app)
+<p>
+  <a href="https://github.com/Zwyft/stremio-autoplay-tv/releases/latest/download/stremio-autoplay-armv7.apk"><img src="https://img.shields.io/badge/Download-32--bit%20APK-6C5CE7?style=for-the-badge&logo=android&logoColor=white" alt="Download 32-bit APK"></a>
+  <a href="https://github.com/Zwyft/stremio-autoplay-tv/releases/latest/download/stremio-autoplay-arm64.apk"><img src="https://img.shields.io/badge/Download-64--bit%20APK-6C5CE7?style=for-the-badge&logo=android&logoColor=white" alt="Download 64-bit APK"></a>
+</p>
 
-- On start (about 8 s in) and every 6 hours while open, the app asks GitHub for the newest release of this
-  repository (`api.github.com/repos/Zwyft/stremio-autoplay-tv/releases`).
-- Only assets named `stremio-autoplay-armv7-<x.y.z>.apk` (32-bit build) or `stremio-autoplay-arm64-<x.y.z>.apk`
-  (64-bit build) are considered, so each TV gets its own ABI. The SHA-256 from the GitHub release asset is checked.
-- New version found: an "Update available <version>" pill appears beside the Settings icon in the top bar, a dot
-  shows on Settings, and Settings > About gets an **Install version <version>** row. **Check for updates** is in
-  Settings > About too.
-- Press Install: the APK is downloaded from GitHub, its SHA-256 checked, then the system package installer asks to
-  confirm the update. If the TV has not allowed installs for this app yet, the app opens the "Install unknown apps"
-  list once; switch Stremio Autoplay on, go back, and the download starts by itself. The app is signed with the
-  same key as the installed version, so the update installs over it and keeps all data (account, addons, settings).
-- To publish a new version: edit `version` in `app/pkg/appinfo.json` (for example `1.2.4`), commit, then run
-  `bash scripts/release.sh notes.txt`. It builds both APKs and uploads them to a new GitHub Release `v1.2.4`.
+</div>
 
-## What it does now
+## Download
 
-- **Starts on Home with no account.** First run installs two default addons from `assets/default_addons.json`:
-  Cinemeta (catalogs, titles) and Torrentio (streams). No login, welcome tour or sign-in screen on start;
-  Settings > Sign in (or Log out) is the optional Stremio account sync.
-- **Pick and play the best stream (on by default).** Press Play on a movie/episode: streams are fetched, scored
-  for this TV, and the best one starts. Hold OK on Play to see the full list (origin behaviour).
-- **TV probe** (`MainActivity.caps()` → `SB_TVCAPS` → `TvCaps`): current screen output and tallest panel mode,
-  HDR10 / HLG / HDR10+ / Dolby Vision (display + decoder), hardware decoders for H.264, HEVC 8/10-bit, VP9, AV1,
-  audio (AAC, AC-3, E-AC-3, Atmos, DTS/TrueHD via the app's FFmpeg decoder), RAM, cores.
-  `maxRes` is 2160 only when the panel offers 2160 lines, a hardware decoder does 3840x2160, and the box is 64-bit
-  with at least 2 GB RAM. A 32-bit or under-2-GB box is capped at 1080p (`lowRam`).
-- **Ranking rules** (`src/core/best.c`):
-  - skipped: camera copies (CAM, HDCAM, TS, HDTS, TeleSync, TeleCine, SCR, DVDSCR, pre-DVD, spaced variants) and
-    junk/fakes (1xbet, telegram links, passwords, archives, fake, sample, ...);
-  - skipped: copies with subtitles burned in (Hardcoded, HC, HCsub, ESub(s), KorSub, burned/burnt in, dub/double sub);
-    soft subtitles in the file are fine;
-  - skipped: formats this TV cannot decode (AV1/VP9/HEVC/10-bit HEVC/H.264 by hardware caps), 10-bit H.264 (Hi10P),
-    Dolby Vision without an HDR base on a non-DV TV, resolutions above the TV;
-  - skipped: files whose average bitrate is too heavy for the box (32-bit / low RAM: 12 Mbps at 1080p, 6 at 720p,
-    4K out; 2 GB+: 80 Mbps at 4K, 35 at 1080p, 12 at 720p);
-  - picture first: resolution tier (TV's own resolution first), source (Remux > BluRay > WEB > HDTV), HDR/DV
-    matching (SDR TV: HDR copies scored -60, DV-only skipped; DV TV: DV +30, HDR +20), H.264 bonus on low-RAM boxes;
-  - then English audio first (English-only releases over multi-audio, other languages only last), special audio
-    (DTS/TrueHD/Atmos) by what the TV takes; healthy sources (seeds, >= 8, more seeds higher); a torrent must fit
-    the measured line speed with 60% headroom, direct/debrid files 15%.
-  - Speed test: 3 workers × 3.5 MB pieces, 4.5 s total, run once on first start (140 Mbps measured on the TCL G10).
-- **English only**: i18n forced to `en`, no dictionaries loaded (all `assets/i18n` JSON removed, ~6 MB saved);
-  the Language page is gone. English text is built into the code.
-- **Subtitles off by default**: default `subsLang` is empty, `want_sub()` returns empty; the player's subtitle
-  menu still turns any soft/embedded track on and off. No subtitle auto-pick unless the user sets a default language.
-- **Updates from GitHub Releases** (see above): `SB_UPD_REPO` = `Zwyft/stremio-autoplay-tv`; assets by ABI;
-  SHA-256 check; system installer; no upstream Origin update server, no crash relay.
-- **Live TV channel art**: live channels show their own picture (the catalog item's `poster`: match cards, team
-  crests, TV channel logo cards) in the Home Live TV row, the All channels page, the hero/preview box and the player's
-  loading art, instead of the addon's shared logo. Nuvio Live Sports sets `logo` to its own Luffy badge on every
-  item; a logo shared by 4 or more different channels is treated as the addon's badge and ignored for live art
-  (`live_logo_shared()` in `src/core/live.c`, poster-first art in `livehub.c`, `board.c`, `widgets.c`, `livewall.c`,
-  `player.c`, `sb_logo_of()` in `stremio.c`). The Home Live TV row also refreshes itself when the live catalogs
-  finish loading after Home was built.
-- Catalogs, Library, Continue Watching and the player controls are the origin app's own.
+Both links always point to the newest release. If one APK does not install on your TV, try the other.
 
-## Verified
+| APK | For | Size |
+| --- | --- | :---: |
+| [`stremio-autoplay-armv7.apk`](https://github.com/Zwyft/stremio-autoplay-tv/releases/latest/download/stremio-autoplay-armv7.apk) | 32-bit TVs (`armeabi-v7a`) | ~19.5 MB |
+| [`stremio-autoplay-arm64.apk`](https://github.com/Zwyft/stremio-autoplay-tv/releases/latest/download/stremio-autoplay-arm64.apk) | 64-bit TVs (`arm64-v8a`) | ~20.2 MB |
 
-- Pure C scoring test `app/tests/best/autoplay_test.c` (built with NDK clang for armeabi-v7a, run on the TCL G10):
-  34 checks, 0 failed. Covers camera/junk/hardcoded skips, codec skips, bitrate cap, DV-only skip, SDR-vs-HDR,
-  4K HDR/DV pick, English-only preference, seeds, heavy-file skip.
-- Real Torrentio answer (500 streams) through `app/tests/best/realpick_test.c` with the TV's own caps:
-  42 of 500 streams usable; pick = 1080p BluRay x265 SDR, 9.3 GB, 29 seeds (fits 140 Mbps with headroom).
-- Native `libmain.so` rebuilt from the modified C core for both ABIs (`scripts/build-native.sh`), linked with the
-  upstream prebuilt libs (SDL2 2.30.12, curl 8.11.1, sbengine, sbdts, sbprev, ffmpegJNI). `scripts/build-apk.sh`
-  copies `toolchain/prebuilt-libs/lib/<abi>/*.so` and the rebuilt `libmain.so` into
-  `app/androidtv/app/src/main/jniLibs/<abi>/` before Gradle runs.
-- APKs: `aapt2 dump badging` (label, package, single ABI), `apksigner verify` (v1+v2, signer CN=Stremio Autoplay).
-- On the TCL G10 (192.168.4.33:5555): `adb install -r` succeeded, `primaryCpuAbi=armeabi-v7a`;
-  launched: Home built, `[caps] maxRes=1080 ... lowRam=1 ... ramMb=1864 ... panelRes=2160`, speed 140 Mbps.
-  Settings showed "Play the best stream automatically" ON, "Set for 140 Mbps", no Language page. The user's
-  account addons synced (9), and the user played a title: a 1080p HEVC direct (Premiumize) stream, picture
-  running after 2.7 s.
-- Live TV art (TCL G10): Home's Live TV row, All channels (8720 channels, 47 catalogs) and the hero/preview box
-  show per-channel match cards and channel logo cards (e.g. ABC 7 Chicago, A&E, FOX, CBS, NBA match cards) instead
-  of the Luffy badge; the player's loading art showed the A&E channel card while tuning. The Nuvio sport replay
-  catalog covers ("Football Replays" etc.) still use the addon's own sport posters (Luffy with the sport's name)
-  because that is the poster the addon supplies for those entries.
-- In-app update from GitHub Releases (TCL G10): see the latest note below.
+Both APKs have the same features and come from the same source. Only the native libraries differ (32-bit or 64-bit). The 64-bit build can play 4K when the TV panel and decoder support it. The 32-bit build is capped at 1080p.
 
-## Not verified / needs you
+All versions: **[Releases](https://github.com/Zwyft/stremio-autoplay-tv/releases)**
 
-- No movie or show was played by me on either TV (per request). Real playback (stream start, buffering, subtitles
-  toggle, controls) is tested by the user, not here.
-- The 64-bit APK (`stremio-autoplay-arm64.apk`) has not been installed anywhere yet (the other TV is not reachable
-  from here). Sideload it on the 64-bit 4K TV; it updates itself from the same GitHub releases from then on.
-- The TV that still runs `1.2.1-autoplay` must get `1.2.2-autoplay` (or newer) once by sideload/Downloader; only
-  builds from 1.2.2 on have the GitHub updater.
-- Accounts/keys: none needed. Optional: Stremio sign-in (Settings > Sign in) to sync library/addons; Real-Debrid
-  (or another debrid) inside Torrentio for direct links (Torrentio setting on the addon's own page/config URL);
-  Trakt under Settings > Trakt. Torrentio torrents need peers and an ISP that allows BitTorrent.
-- The upstream G10 firmware reports HDR types and a Dolby Vision decoder, so the probe marks it HDR/DV-capable
-  (at 1080p). On a true SDR 1080p TV the same code scores SDR copies first and skips DV-only ones.
+### Install
 
-## Rebuild (all on D:)
+1. Download the APK on your TV. Use the Downloader app, or sideload it with `adb install -r`.
+2. Allow installs from unknown apps when Android asks.
+3. Open **Stremio Autoplay**. It installs beside the official Stremio app.
+
+> **Package:** `app.stremioorigin.tv` · **Needs:** Android TV 5.0 or newer · **No account needed.** The first start installs Cinemeta (catalogs) and Torrentio (streams). Stremio sign-in is optional: **Settings › Sign in**.
+
+## Features
+
+- **One-press play** — Press Play on a movie or episode. The app fetches streams, ranks them and starts the best one. Hold **OK** to see the full list.
+- **Built for your TV** — Reads the screen resolution, HDR support (HDR10, HLG, HDR10+, Dolby Vision), hardware decoders (H.264, HEVC, VP9, AV1), audio formats and RAM before it picks.
+- **Smart ranking** — Skips fake, camera and hardcoded-subtitle copies. Skips codecs and bitrates the TV cannot play. Prefers the TV's own resolution, good sources, English audio and healthy seeds.
+- **Knows your line speed** — Runs a speed test once on first start and only picks streams that fit.
+- **Opens on Home** — No login, welcome tour or sign-in screen. Stremio account sync is optional.
+- **Subtitles off by default** — Turn on any soft or embedded track from the player menu.
+- **Live TV art** — Live channels show their own match cards, team crests and channel logos instead of the addon's shared badge.
+- **Self-updates** — Checks GitHub Releases, verifies the SHA-256 checksum and installs the update over itself. Your data stays.
+- **Small and English-only** — No translation packs. That saves about 6 MB.
+- **Origin features stay** — Catalogs, Library, Continue Watching and the player controls are the same as Stremio Origin.
+
+## How the stream pick works
+
+When you press Play, the app reads your TV once and stores the result:
+
+| Check | What the app reads |
+| --- | --- |
+| **Picture** | Panel resolution, HDR formats (HDR10, HLG, HDR10+, Dolby Vision), hardware decoders (H.264, HEVC 8/10-bit, VP9, AV1) |
+| **Sound** | AAC, AC-3, E-AC-3, Atmos, DTS and TrueHD (DTS and TrueHD decode in the app's FFmpeg decoder) |
+| **Power** | RAM, CPU cores, 64-bit or 32-bit |
+| **Network** | Speed test once on first start (140 Mbps measured on a TCL G10) |
+
+Then it picks the best stream:
+
+- **Skips bad copies.** Camera copies (CAM, TS, HDTS, TeleSync, SCR, DVDSCR and others), junk and fakes, and copies with burned-in subtitles. Soft subtitles in the file are fine.
+- **Skips what the TV cannot play.** Unsupported codecs (AV1, VP9, 10-bit HEVC, Hi10P), Dolby Vision-only files on non-DV TVs, and resolutions above the TV.
+- **Skips files that are too heavy.** Each box has its own bitrate cap.
+- **Ranks by picture.** The TV's own resolution comes first, then the source (Remux › BluRay › WEB › HDTV), then HDR/DV matching and an H.264 bonus on low-RAM boxes.
+- **Ranks by audio and health.** English audio first, then special audio (DTS, TrueHD, Atmos) by what the TV takes, then seeds and a speed test with 60% headroom for torrents (15% for direct and debrid files).
+
+<details>
+<summary><strong>Full ranking rules</strong></summary>
+
+- Skipped: camera copies (CAM, HDCAM, TS, HDTS, TeleSync, TeleCine, SCR, DVDSCR, pre-DVD, spaced variants) and junk/fakes (1xbet, telegram links, passwords, archives, fake, sample, ...).
+- Skipped: copies with subtitles burned in (Hardcoded, HC, HCsub, ESub(s), KorSub, burned/burnt in, dub/double sub). Soft subtitles in the file are fine.
+- Skipped: formats the TV cannot decode (AV1, VP9, HEVC, 10-bit HEVC, H.264, by hardware caps), 10-bit H.264 (Hi10P), Dolby Vision without an HDR base on a non-DV TV, and resolutions above the TV.
+- Skipped: files whose average bitrate is too heavy for the box. 32-bit / low RAM: 12 Mbps at 1080p, 6 at 720p, no 4K. 2 GB+ RAM: 80 Mbps at 4K, 35 at 1080p, 12 at 720p.
+- Picture first: resolution tier (the TV's own resolution first), source (Remux › BluRay › WEB › HDTV), HDR/DV matching (SDR TV: HDR copies scored -60, DV-only skipped; DV TV: DV +30, HDR +20), H.264 bonus on low-RAM boxes.
+- Then English audio first (English-only releases over multi-audio, other languages only last), special audio (DTS/TrueHD/Atmos) by what the TV takes, healthy sources (seeds ≥ 8, more seeds higher), and the line speed check with 60% headroom for torrents and 15% for direct/debrid files.
+- Speed test: 3 workers × 3.5 MB pieces, 4.5 s total, run once on first start.
+
+</details>
+
+## Updates
+
+The app updates itself from GitHub Releases. There is no separate update server.
+
+- It asks GitHub for the newest release about 8 seconds after start, then every 6 hours while open.
+- It downloads only the APK for your TV's processor and checks the SHA-256 from the release.
+- A new release shows an **Update available** pill beside Settings, a dot on Settings, and an **Install version** row under **Settings › About**. **Check for updates** is there too.
+- Press **Install**: the APK downloads and the system installer asks you to confirm. The update installs over the old version and keeps your account, addons and settings.
+- If the TV has not allowed installs for this app yet, the app opens the **Install unknown apps** list once. Turn Stremio Autoplay on, go back, and the download starts by itself.
+- Builds from `1.2.2-autoplay` and newer have this updater. An older install (for example `1.2.1-autoplay`) needs one manual sideload of a newer APK.
+
+## Good to know
+
+- **Optional accounts.** Sign in to Stremio (Settings › Sign in) to sync your library and addons. Add Real-Debrid or another debrid service inside Torrentio for direct links. Trakt is under Settings › Trakt.
+- **Torrents need peers.** Torrentio torrents need peers and an ISP that allows BitTorrent.
+- **Current source version:** `1.2.3-autoplay` (versionCode 10204).
+
+## Build from source
+
+Paths assume the repo is at `D:\stremio-android-tv-autoplay`.
 
 ```bash
 export TMP=/d/stremio-android-tv-autoplay/.tmp TMPDIR=$TMP TEMP='D:\stremio-android-tv-autoplay\.tmp'
@@ -132,12 +115,15 @@ bash scripts/build-native.sh armv7        # -> app/build/atv-armeabi-v7a/libmain
 bash scripts/build-native.sh arm64        # -> app/build/atv-arm64-v8a/libmain.so
 bash scripts/build-apk.sh armeabi-v7a     # copies libs into jniLibs, -> app/androidtv/app/build/outputs/apk/release/app-release.apk
 bash scripts/build-apk.sh arm64-v8a
-bash scripts/release.sh notes.txt         # both ABIs + GitHub Release (needs the key in toolchain/keys and a GitHub token)
+bash scripts/release.sh notes.txt         # both ABIs + GitHub Release
 ```
 
-Repository layout: `app/` is the Stremio Origin Android TV source with this fork's changes (C core in `app/src`,
-Java in `app/androidtv/app/src/main/java`, `app/pkg/appinfo.json` holds the version), `app/tests/best/` holds the
-scoring tests, `scripts/` the build and release scripts, `toolchain/src` and `toolchain/prebuilt-libs` the headers
-and prebuilt upstream libraries needed for the native build. Not in git: the Android SDK/NDK and Gradle
-(`toolchain/android-*`, `toolchain/gradle*`), the signing key (`toolchain/keys/autoplay.jks`), build output, and
-the APKs (they live on GitHub Releases).
+The release step needs the signing key in `toolchain/keys` and a GitHub token. Repository layout, the list of changes from Origin, test results and the verified devices are in **[DEVELOPMENT.md](DEVELOPMENT.md)**.
+
+## Credits and license
+
+Stremio Autoplay is a fork of [stremio-origin/androidtv](https://github.com/stremio-origin/androidtv) v1.2.1, licensed under GPL-3.0. It is built from the open Stremio sources (`Stremio/stremio-core`, `Stremio/stremio-addon-sdk`) and the origin Android TV client. The official Stremio TV app is closed source and has no public GitHub repo.
+
+Stremio is a trademark of its owner. This project is independent and is not affiliated with, endorsed by or sponsored by Stremio.
+
+Licensed under **[GPL-3.0](app/LICENSE)**.
