@@ -88,7 +88,11 @@ Technical details for Stremio Autoplay: what changed from Stremio Origin, how it
     new snapshot waits on branch `upstream`.
   - Removing a fork marker from a file (`live_logo_shared` in `live.h`) makes `scripts/fork-guard.sh` exit 1.
 
+- Support popup removed (1.2.10): `supportcard_tick()` returns before the due test unless `SB_SUPPORTCARD` is set, and `scripts/fork-guard.sh` checks that line; both APKs built (versionCode 10211, `1.2.10-autoplay`), the fork guard passed, release v1.2.10 was published with the four assets, and both APKs were installed: the TCL G10 (armv7) and the phone (arm64) show `versionName=1.2.10-autoplay`, `versionCode=10211`.
+
 ## Not verified / needs you
+
+- 1.2.10: the app was not opened after the install on either device, so Home without the support card was not watched on a screen; the change is the early return in `supportcard_tick()` and the guard check.
 
 - `.github/workflows/upstream-sync.yml` has not run on GitHub yet. It needs four repository secrets: **Settings ›
   Secrets and variables › Actions** `SB_KEYSTORE_B64` (`base64 -w0 toolchain/keys/autoplay.jks`),
