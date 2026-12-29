@@ -46,10 +46,6 @@
 #include "screens/logcard.h"
 #include "screens/welcome.h"
 #include "ui/qr.h"
-#include "ui/support.h"
-#define SUP_Q 170.0f   /* the support row: brief (owner, 2026-11-25); its code this wide, the row as tall as the code and its switch need */
-#define SUP_VIS(Q) (Q) /* (the pills beside the code: the row as tall as the code) */
-#define SUP_H (SUP_VIS(SUP_Q) + 48)
 #define DISCORD_URL "https://discord.gg/SJEtyV3kW6"
 #define LOOK_H 300.0f
 #define KEYS_H 446.0f
@@ -57,7 +53,6 @@
 #define TRAKT_H 250.0f      /* not connected: what it brings and the way in */
 #define TRAKT_HC 144.0f     /* connected: who, since when, what was watched (its switch and Disconnect are the rows under it) */
 static int wnBtn; /* About: What's new, beside the update pill, has the focus (Up from the first row) */
-static Tween supK; static int supWant; /* the support row: which code shows (0 the coffee, 1 GitHub); OK turns it over */
 #include "ui/img.h"
 #include "core/usb.h"
 
@@ -228,7 +223,7 @@ static int prof_opts(void) { int n = 0;
   return n; }
 static int about_opts(void) {
   int n = 0; const char *av = update_avail(); int st = update_state(); aboutSeen = update_serial();
-  /* the rows say what they do and no more: only the support row has words under it (an install says how it goes, while it goes) */
+  /* the rows say what they do and no more (an install says how it goes, while it goes) */
   if (av) { Setting *s = &supS[n++]; set_act(s, "__upd", st == UPD_INSTALLING ? T1("Installing version {v}…", "v", av) : T1("Install version {v}", "v", av), update_msg()); s->raw = 1; }
   { Setting *s = &supS[n++]; set_act(s, "__check", T("Check for updates"), ""); s->raw = 1; } /* (its answer comes as a toast) */
   set_act(&supS[n++], "__logs", "Report a bug / Share logs", "");
@@ -499,7 +494,6 @@ static void layout(void) {
   static RowA old[MAXROWS]; static float oldY[MAXROWS]; int oldN = S.optN0; memcpy(old, S.ra, sizeof old); memcpy(oldY, S.optY, sizeof oldY);
   for (int i = 0; i < S.optN; i++) { const Setting *o = &c->opts[i]; int nl = ds_lines(o); float h = 16 + 34 + (nl ? 4 + nl * DS_LH : 0) + 16; if (h < 68) h = 68;
     if (pv_kind(o) && h < PVR_H + 16) h = PVR_H + 16; /* (a preview row: room for its window, a little more than a row at most) */
-    if (!strcmp(o->k, "__support")) h = SUP_H; /* the support row: brief, first in About */
     if (o->danger) y += 19; /* (under a line, as Log out) */
     if (is_pcard(o)) { h = PC_H; S.optY[i] = y; S.optH[i] = h; int last = i + 1 >= S.optN || !is_pcard(&c->opts[i + 1]); if (i % PC_COLS == PC_COLS - 1 || last) y += h + (last ? 22 : PC_GAP); } /* (a card: the row's place moves on after every 4th) */
     else { S.optY[i] = y; S.optH[i] = h; y += h + ROWGAP; }
@@ -617,7 +611,7 @@ static int key(int k) {
       if (!strcmp(op->k, "__homeEdit")) { resumeAt.on = 1; resumeAt.cat = S.cat; resumeAt.idx = S.idx; homeedit_open_home(); return 1; }
       if (!strcmp(op->k, "__traktUnlink")) { scrobble_unlink(); board_invalidate(); trakt_relayout(); toast(T("Trakt is disconnected"), 2000, NULL); return 1; }
       if (!strcmp(op->k, "__sync")) sync_now(); else if (!strcmp(op->k, "__logs")) logcard_show(); else if (!strcmp(op->k, "__guide")) welcome_show_guide();
-      else if (!strcmp(op->k, "__support")) { if (welcome_github_url()[0]) { supWant = !supWant; tween_to(&supK, (float)supWant, 0.5f, EASE_IN_OUT); orbs_pulse(supWant ? ORB_RIGHT : ORB_LEFT, 0.6f); } } /* the other code, turned over */ else if (!strcmp(op->k, "__upd")) update_install(); else if (!strcmp(op->k, "__check")) { if (update_state() != UPD_CHECKING) toast(T("Checking for updates…"), 1500, NULL); update_check(1); } else if (!strcmp(op->k, "__discord")) discord_card(); else if (!strcmp(op->k, "__logout")) logout(); return 1; } /* (only Log out signs out: a row with no action of its own does nothing) */
+      else if (!strcmp(op->k, "__upd")) update_install(); else if (!strcmp(op->k, "__check")) { if (update_state() != UPD_CHECKING) toast(T("Checking for updates…"), 1500, NULL); update_check(1); } else if (!strcmp(op->k, "__discord")) discord_card(); else if (!strcmp(op->k, "__logout")) logout(); return 1; } /* (only Log out signs out: a row with no action of its own does nothing) */
     if (is_switch(op)) { set_val(op, !strcmp(cur_val(op), "true") ? "false" : "true", 0); return 1; } /* a switch: OK flips it */
     open_pick(); return 1; }
   return 1;
@@ -1000,20 +994,6 @@ static void edge_fades(float x, float y, float w, float h, int top, int bottom) 
   if (top) gfx_rrect_v(x, y, w, 40, 0, RGBA(21, 19, 28, 170), RGBA(21, 19, 28, 0));
   if (bottom) gfx_rrect_v(x, y + h - 72, w, 72, 0, RGBA(21, 19, 28, 0), RGBA(21, 19, 28, 170));
 }
-/* the support row: its words on the start side, larger, and the code to scan on a white tile on the other, always
-   there (OK shows it bigger, on a card) */
-static void draw_support(const Setting *o, float x, float y, float h, int f, float nx, float ny) {
-  int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT; const char *gh = welcome_github_url(); tween_tick(&supK, app_dt());
-  float Q = SUP_Q; /* (no address under it here) */ float PW = support_side_w(Q); float qx = rtl ? x + 24 : x + CLW - 24 - PW, qy = y + (h - SUP_VIS(Q)) / 2, tw = CLW - 48 - PW - 40, L = rtl ? x + CLW - 24 : x + 24;
-  x += nx; y += ny; qx += nx; qy += ny; L += nx;
-  float TLH = 30 * 1.18f; int tn = text_wrap_count(T(o->lb), tw - 42, 2, 30, 800, -0.4f); if (tn < 1) tn = 1; /* (the title on two lines when it needs them: Support the project / Request a feature) */
-  float th = tn * TLH, hd = th + (gh[0] ? 16 + 40 : 0), ty = y + h / 2 - hd / 2; /* (brief: its name and what OK does; no description) */
-  icon_draw("g_heart", rtl ? L - 30 : L, ty + (TLH - 30) / 2 + 2, 30, f ? ACC_FG : ACC2); { const char *tl = T(o->lb), *sl = strstr(tl, " / "); float tx2 = rtl ? L - 42 : L + 42, ty2 = ty + (TLH - text_line_height(30)) / 2; uint32_t tc = f ? ACC_FG : WHITE_A(255);
-    if (tn > 1 && sl) { char a[200]; snprintf(a, sizeof a, "%.*s /", (int)(sl - tl), tl); text_draw(a, tx2, ty2, 30, 800, tc, -0.4f, tw - 42, al); text_draw(sl + 3, tx2, ty2 + TLH, 30, 800, tc, -0.4f, tw - 42, al); } /* (two lines: split where its two halves meet) */
-    else text_draw_wrapped(tl, tx2, ty2, tw - 42, 2, 30, 800, tc, -0.4f, al, TLH); }
-  if (gh[0]) key_hint(L, ty + th + 16 + 20, K_OK, supWant ? T("Support on Ko-fi") : T("Star on GitHub"), f ? ACC_FG : WHITE_A(200), rtl);
-  support_glass(0); support_draw_side(qx, qy, Q, gh[0] ? supK.v : 0, f, welcome_support_url(), gh); /* (Support and GitHub one over the other, the code beside them) */
-}
 /* the community: Discord's mark in its colour beside the row's words; OK opens its code on a card like the others */
 #define DISC_B 36.0f /* (inside an ordinary row: Join our Discord is as tall as the others, only Support stays big) */
 static void disc_badge(float x, float y, int f) { gfx_rrect(x, y, DISC_B, DISC_B, DISC_B * 0.28f, RGB(0x58, 0x65, 0xf2)); if (f) gfx_ring(x, y, DISC_B, DISC_B, DISC_B * 0.28f, 2, WHITE_A(200)); icon_draw("discord", x + DISC_B * 0.18f, y + DISC_B * 0.18f, DISC_B * 0.64f, WHITE_A(255)); }
@@ -1044,7 +1024,6 @@ static void draw_pcard(const Setting *o, int i, float x, float y, float w, float
     text_draw(T(o->lb), cx, y + 30 + fd + 22, 30, k > 0.5f ? 700 : 600, col_mix(WHITE_A(170), WHITE_A(255), k), 0, w - 28, ALIGN_CENTER); }
   gfx_scale_pop(); }
 static void draw_row(const Setting *o, int i, float x, float y, float h, int f, float nx, float ny) {
-  if (!strcmp(o->k, "__support")) { draw_support(o, x, y, h, f, nx, ny); return; }
   int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT, ar = rtl ? ALIGN_LEFT : ALIGN_RIGHT; RowA *r = &S.ra[i];
   float L = rtl ? x + CLW - 24 : x + 24, R = rtl ? x + 24 : x + CLW - 24; L += nx; R += nx; y += ny;
   float fk = r->fk.v; /* (how focused: the colours turn with the highlight) */

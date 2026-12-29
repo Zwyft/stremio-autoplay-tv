@@ -9,6 +9,7 @@ FAILED=0
 need_file()   { [ -f "$1" ] || { echo "GUARD: missing file $1 ($2)"; FAILED=$((FAILED+1)); }; }
 need_absent() { [ ! -e "$1" ] || { echo "GUARD: $1 must not exist ($2)"; FAILED=$((FAILED+1)); }; }
 need_text()   { if [ -f "$1" ] && grep -qF -- "$2" "$1"; then :; else echo "GUARD: $1 no longer contains: $2  ($3)"; FAILED=$((FAILED+1)); fi; }
+need_no_text() { if [ -f "$1" ] && grep -qF -- "$2" "$1"; then echo "GUARD: $1 must not contain: $2  ($3)"; FAILED=$((FAILED+1)); fi; }
 
 # --- files and features of the fork ---
 need_file app/src/core/best.c "best-stream scoring (auto-pick)"
@@ -74,6 +75,14 @@ need_text app/src/screens/player.c 'store_get("subsLang", "")' "subtitles off by
 need_text app/src/screens/player.c "sb_logo_of(it" "live TV art in the player loading art"
 need_text app/src/screens/welcome.c "no first-run tour" "no first-run tour"
 need_text app/src/screens/supportcard.c "no support card popup" "no support card popup on Home"
+need_no_text app/assets/whatsnew.json "ko-fi" "no Ko-fi code or link in the What's new page"
+need_no_text app/assets/whatsnew.json "github.com" "no GitHub code or link in the What's new page"
+need_no_text app/src/screens/welcome.c "support_draw(" "no support codes in the What's new page"
+need_no_text app/src/screens/settings.c "draw_support(" "no support codes in Settings > About"
+need_no_text app/src/screens/settings.c "support_draw_side(" "no support codes in Settings > About"
+need_text app/assets/whatsnew.json '"title": "Best stream first"' "What's new page lists the fork's updates"
+need_text app/assets/whatsnew.json '"title": "Your own IPTV"' "What's new page lists the fork's updates"
+need_text app/assets/whatsnew.json '"title": "TV guide"' "What's new page lists the fork's updates"
 need_text app/src/platform/androidtv/plat_atv.c "char caps[640]" "TV probe payload size"
 
 need_text app/src/core/update.c "SB_UPD_REPO" "GitHub updater uses this fork's repository"

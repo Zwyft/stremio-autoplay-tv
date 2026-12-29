@@ -1,42 +1,41 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.12",
   "items": [
     {
+      "icon": "wn_best",
+      "title": "Best stream first",
+      "text": "Play tests your line and picks the best stream for this TV: right picture, English audio, good seeds."
+    },
+    {
+      "icon": "wn_live",
+      "title": "Live TV art",
+      "text": "Live channels show their own match cards, crests and logos, not the addon's shared badge."
+    },
+    {
+      "icon": "g_sync",
+      "title": "GitHub updates",
+      "text": "Checks this repository's releases, verifies the SHA-256, installs only an APK with the same key."
+    },
+    {
+      "icon": "set_net",
+      "title": "Your own IPTV",
+      "text": "Add an M3U link or Xtream login from your phone. Its channels join Live TV, groups and favorites."
+    },
+    {
+      "icon": "st_rows",
+      "title": "TV guide",
+      "text": "Press blue in All channels for the guide. Right country guides for iptv-org, Xtream and Free-TV lists."
+    },
+    {
+      "icon": "g_spark",
+      "title": "No support codes",
+      "text": "The Ko-fi popup no longer opens on Home; the Ko-fi and GitHub codes are gone from the app."
+    },
+    {
       "icon": "wn_people",
-      "title": "Profiles",
-      "text": "Who's watching? Each person has their own library, Continue Watching and Trakt."
-    },
-    {
-      "icon": "pf_edit",
-      "title": "Home Studio",
-      "text": "Three layouts, your colours, trailers and the rows you want, seen on Home as you choose."
-    },
-    {
-      "icon": "ps_picture",
-      "title": "Player Studio",
-      "text": "Subtitles, seek bar, picture size and skips, tried out on a film."
-    },
-    {
-      "icon": "wn_av",
-      "title": "Play from Home",
-      "text": "OK on a poster plays the best stream at once; hold OK for its page."
-    },
-    {
-      "icon": "g_phone",
-      "title": "Play a link",
-      "text": "Paste a video link in Search or on your phone, and it plays on the TV."
-    },
-    {
-      "icon": "g_bug",
-      "title": "Share logs",
-      "text": "Sent in one click from Settings › About, with a note if you like."
-    },
-    "And much more."
+      "title": "Ask at start",
+      "text": "Settings › Profiles › Ask at start now turns Who's watching off and on at any time."
+    }
   ],
-  "support": {
-    "title": "Thank you",
-    "message": "Thank you!",
-    "url": "https://ko-fi.com/simussu",
-    "github": "https://github.com/stremio-origin/androidtv"
-  }
+  "note": "From Stremio Origin 1.2 to 1.2.12. Also: starts on Home, English only, subtitles off by default."
 }
