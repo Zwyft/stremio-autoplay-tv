@@ -90,7 +90,11 @@ Technical details for Stremio Autoplay: what changed from Stremio Origin, how it
 
 - Support popup removed (1.2.10): `supportcard_tick()` returns before the due test unless `SB_SUPPORTCARD` is set, and `scripts/fork-guard.sh` checks that line; both APKs built (versionCode 10211, `1.2.10-autoplay`), the fork guard passed, release v1.2.10 was published with the four assets, and both APKs were installed: the TCL G10 (armv7) and the phone (arm64) show `versionName=1.2.10-autoplay`, `versionCode=10211`.
 
+- Ask at start switch (1.2.11): the branch for `__profAsk` in `set_val()` (`screens/settings.c`) returned before `S.dirty = 1`, so `layout()` never re-read the value and the row's switch (drawn from the `RowA` tween `swK.v` / `swC.v`) stayed On although `profiles_set_ask_at_start()` had saved `false`; the branch now sets `S.dirty = 1`. Both APKs built (versionCode 10212, `1.2.11-autoplay`), the fork guard passed, release v1.2.11 was published with the four assets, and both APKs were installed: the TCL G10 (armv7) and the phone (arm64) show `versionName=1.2.11-autoplay`, `versionCode=10212`.
+
 ## Not verified / needs you
+
+- 1.2.11: the Ask at start switch was not pressed on a screen after the fix (the TV was in use); the switch moving to Off and staying off is checked in the code only. It can be tried under Settings › Profiles.
 
 - 1.2.10: the app was not opened after the install on either device, so Home without the support card was not watched on a screen; the change is the early return in `supportcard_tick()` and the guard check.
 
