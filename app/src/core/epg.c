@@ -55,7 +55,16 @@ static EChan *edata_get(EData *d, const char *id) {
 /* A guide channel id is first taken as it is. If it is not equal to a playlist id, ids are also compared in
    a loose form: lower case, letters and digits only, with a trailing country part (".uk") and a trailing
    HD/SD mark ("HD", "FHD", "UHD", "SD", "4K") left out, so Free-TV's "BBCOne.uk" finds epgshare's
-   "BBC.One.HD.uk" and "Channel5.uk" finds "Channel.5.HD.uk". */
+   "BBC.One.HD.uk" and "Channel5.uk" finds "Channel.5.HD.uk". The loose form leaves the country part out,
+   so a match on it also needs the same country part on both sides (when both have one): a ".uk" channel is
+   never given the programmes of a same-named channel of another country (epgshare's "BBC.News.kr"). */
+static void id_cc(const char *s, char *out, size_t cap) {
+  out[0] = 0; char b[EPG_IDMAX]; size_t n = strcspn(s, "@"); if (n >= sizeof b) n = sizeof b - 1; memcpy(b, s, n); b[n] = 0;
+  char *dot = strrchr(b, '.'); if (!dot || dot == b) return; const char *u = dot + 1; size_t ul = strlen(u);
+  if (ul < 2 || ul > 3 || ul + 1 > cap) return;
+  for (const char *p = u; *p; p++) if (!isalpha((unsigned char)*p)) return;
+  snprintf(out, cap, "%s", u);
+}
 static void id_key(const char *s, char *out, size_t cap, int loose) {
   char b[EPG_IDMAX]; size_t n = strcspn(s, "@"); if (n >= sizeof b) n = sizeof b - 1; memcpy(b, s, n); b[n] = 0;
   if (loose) { char *dot = strrchr(b, '.'); if (dot && dot != b) { const char *u = dot + 1; size_t ul = strlen(u); int alpha = ul >= 2 && ul <= 3;
@@ -88,7 +97,13 @@ static const char *wset_find(WSet *w, const char *id) {
   for (int l = 0; l < 2; l++) { char k[EPG_IDMAX]; id_key(id, k, sizeof k, l);
     if (!k[0] || (l && strlen(k) < 3)) continue; /* (very short loose keys would pair up channels that are not the same) */
     int *t = l ? w->hc : w->hn; s = (int)(fnv(k) & (unsigned)(w->htcap - 1));
-    while (t[s]) { int ix = t[s] - 1; char k2[EPG_IDMAX]; id_key(w->ids[ix], k2, sizeof k2, l); if (!strcmp(k, k2)) return w->ids[ix]; s = (s + 1) & (w->htcap - 1); } }
+    while (t[s]) { int ix = t[s] - 1; char k2[EPG_IDMAX]; id_key(w->ids[ix], k2, sizeof k2, l);
+      if (!strcmp(k, k2)) {
+        if (l) { /* (k leaves the country part out: the two ids must not be of two different countries) */
+          char ca[4], cb[4]; id_cc(id, ca, sizeof ca); id_cc(w->ids[ix], cb, sizeof cb);
+          if (ca[0] && cb[0] && strcasecmp(ca, cb)) { s = (s + 1) & (w->htcap - 1); continue; } }
+        return w->ids[ix]; }
+      s = (s + 1) & (w->htcap - 1); } }
   return NULL;
 }
 
