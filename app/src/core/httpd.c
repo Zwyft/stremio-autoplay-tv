@@ -33,7 +33,7 @@ static struct { int seq; char text[2100]; } typed; static struct { int seq; char
 static struct { int seq; char url[2100]; } plink; /* a playback link sent from the page: the TV plays it at once */
 static unsigned hits;
 static int (*keyFn)(const char *key), (*traktFn)(const char *key), (*tsFn)(const char *key);
-static int (*iptvFn)(const char *kind, const char *url, const char *user, const char *pass);
+static int (*iptvFn)(const char *kind, const char *url, const char *user, const char *pass, const char *epg);
 
 /* the pages speak the app's language: its translations of these, taken when a screen asks for the server
    (the server thread never reads the dictionaries, which a language change rebuilds) */
@@ -190,10 +190,10 @@ static void note_page(Buf *b) {
 /* Settings > Live TV: the phone page that takes an IPTV playlist (M3U link) or an Xtream login */
 static void iptv_page(Buf *b) {
   head(b, pt("IPTV playlist")); b_s(b, "<style>.f{margin-top:22px;display:flex;flex-direction:column;align-items:center;width:100%}input{margin-top:10px}h2{font-size:19px;margin:0}p.m{margin:0}small{min-height:24px}</style><h1>"); hx(b, pt("IPTV playlist")); b_s(b, "</h1><p>"); hx(b, pt("Add an M3U link or an Xtream login from your phone. Its channels join Live TV.")); b_s(b, " "); hx(b, pt("It stays on your TV.")); b_s(b, "</p>");
-  b_s(b, "<div class=\"f\"><h2>M3U</h2><input id=\"m\" dir=\"ltr\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" inputmode=\"url\" placeholder=\""); hx(b, pt("M3U playlist link or https://\xe2\x80\xa6")); b_s(b, "\"><button id=\"mb\">"); hx(b, pt("Save")); b_s(b, "</button><small id=\"ms\"></small></div>");
+  b_s(b, "<div class=\"f\"><h2>M3U</h2><input id=\"m\" dir=\"ltr\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" inputmode=\"url\" placeholder=\""); hx(b, pt("M3U playlist link or https://\xe2\x80\xa6")); b_s(b, "\"><input id=\"me\" dir=\"ltr\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" inputmode=\"url\" placeholder=\""); hx(b, pt("TV guide link (optional)")); b_s(b, "\"><button id=\"mb\">"); hx(b, pt("Save")); b_s(b, "</button><small id=\"ms\"></small></div>");
   b_s(b, "<div class=\"f\"><h2>Xtream</h2><input id=\"xh\" dir=\"ltr\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" inputmode=\"url\" placeholder=\""); hx(b, pt("Xtream server")); b_s(b, "\"><input id=\"xu\" dir=\"ltr\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\""); hx(b, pt("Username")); b_s(b, "\"><input id=\"xp\" dir=\"ltr\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\""); hx(b, pt("Password")); b_s(b, "\"><button id=\"xb\">"); hx(b, pt("Save")); b_s(b, "</button><small id=\"xs\"></small></div>");
   b_s(b, "<script>function sv(q,s){if(!q){s.textContent="); js(b, pt("Couldn't save. Check the link or login.")); b_s(b, ";return;}var x=new XMLHttpRequest();x.open(\"GET\",location.pathname+\"/set?\"+q);x.onload=function(){s.textContent=x.status===204?"); js(b, pt("Saved. The channels load on the TV.")); b_s(b, ":"); js(b, pt("Couldn't save. Check the link or login.")); b_s(b, ";};x.onerror=function(){s.textContent="); js(b, pt("Can\xe2\x80\x99t reach the TV")); b_s(b, ";};x.send();}");
-  b_s(b, "document.getElementById(\"mb\").onclick=function(){var v=document.getElementById(\"m\").value.trim();sv(v?\"kind=m3u&url=\"+encodeURIComponent(v):\"\",document.getElementById(\"ms\"));};document.getElementById(\"xb\").onclick=function(){var h=document.getElementById(\"xh\").value.trim(),u=document.getElementById(\"xu\").value.trim(),p=document.getElementById(\"xp\").value;sv(h&&u&&p?\"kind=xt&url=\"+encodeURIComponent(h)+\"&user=\"+encodeURIComponent(u)+\"&pass=\"+encodeURIComponent(p):\"\",document.getElementById(\"xs\"));};</script></body></html>");
+  b_s(b, "document.getElementById(\"mb\").onclick=function(){var v=document.getElementById(\"m\").value.trim(),e=document.getElementById(\"me\").value.trim();sv(v?\"kind=m3u&url=\"+encodeURIComponent(v)+\"&epg=\"+encodeURIComponent(e):\"\",document.getElementById(\"ms\"));};document.getElementById(\"xb\").onclick=function(){var h=document.getElementById(\"xh\").value.trim(),u=document.getElementById(\"xu\").value.trim(),p=document.getElementById(\"xp\").value;sv(h&&u&&p?\"kind=xt&url=\"+encodeURIComponent(h)+\"&user=\"+encodeURIComponent(u)+\"&pass=\"+encodeURIComponent(p):\"\",document.getElementById(\"xs\"));};</script></body></html>");
 }
 static void handle(int fd) {
   char req[MAX_REQ + 1]; size_t got = 0;
@@ -209,10 +209,10 @@ static void handle(int fd) {
     if (*rest && strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts") && strcmp(rest, "/ts/set") && strcmp(rest, "/note") && strcmp(rest, "/note/set") && strcmp(rest, "/iptv") && strcmp(rest, "/iptv/set")) rest = NULL; }
   if (!rest) { if (!strncmp(target, "/t/", 3) || !strcmp(target, "/")) { Buf b = { 0 }; pthread_mutex_lock(&mu); stale_page(&b); pthread_mutex_unlock(&mu); reply(fd, 404, "Content-Type: text/html; charset=utf-8\r\n", b.p, b.n); free(b.p); } else reply(fd, 404, NULL, NULL, 0); return; }
   if (strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts/set") && strcmp(rest, "/note/set") && strcmp(rest, "/iptv/set")) { pthread_mutex_lock(&mu); hits++; pthread_mutex_unlock(&mu); } /* a code was opened */
-  if (!strcmp(rest, "/iptv/set")) { char kind[16], url[1200], user[300], pass[300];
-    qparam(q, "kind", kind, sizeof kind); qparam(q, "url", url, sizeof url); qparam(q, "user", user, sizeof user); qparam(q, "pass", pass, sizeof pass);
-    pthread_mutex_lock(&mu); int (*fn)(const char *, const char *, const char *, const char *) = iptvFn; pthread_mutex_unlock(&mu);
-    reply(fd, fn && fn(kind, url, user, pass) ? 204 : 400, NULL, NULL, 0); return; }
+  if (!strcmp(rest, "/iptv/set")) { char kind[16], url[1200], user[300], pass[300], epg[1200];
+    qparam(q, "kind", kind, sizeof kind); qparam(q, "url", url, sizeof url); qparam(q, "user", user, sizeof user); qparam(q, "pass", pass, sizeof pass); qparam(q, "epg", epg, sizeof epg);
+    pthread_mutex_lock(&mu); int (*fn)(const char *, const char *, const char *, const char *, const char *) = iptvFn; pthread_mutex_unlock(&mu);
+    reply(fd, fn && fn(kind, url, user, pass, epg) ? 204 : 400, NULL, NULL, 0); return; }
   if (!strcmp(rest, "/ts/set")) { char key[1024]; qparam(q, "key", key, sizeof key); pthread_mutex_lock(&mu); int (*fn)(const char *) = tsFn; pthread_mutex_unlock(&mu); reply(fd, fn && fn(key) ? 204 : 400, NULL, NULL, 0); return; }
   if (!strcmp(rest, "/tmdb/set") || !strcmp(rest, "/trakt/set")) {
     char key[1024]; qparam(q, "key", key, sizeof key);
@@ -326,4 +326,4 @@ unsigned httpd_hits(void) { pthread_mutex_lock(&mu); unsigned h = hits; pthread_
 void httpd_set_key_handler(int (*fn)(const char *key)) { pthread_mutex_lock(&mu); keyFn = fn; pthread_mutex_unlock(&mu); }
 void httpd_set_trakt_handler(int (*fn)(const char *key)) { pthread_mutex_lock(&mu); traktFn = fn; pthread_mutex_unlock(&mu); }
 void httpd_set_ts_handler(int (*fn)(const char *key)) { pthread_mutex_lock(&mu); tsFn = fn; pthread_mutex_unlock(&mu); }
-void httpd_set_iptv_handler(int (*fn)(const char *kind, const char *url, const char *user, const char *pass)) { pthread_mutex_lock(&mu); iptvFn = fn; pthread_mutex_unlock(&mu); }
+void httpd_set_iptv_handler(int (*fn)(const char *kind, const char *url, const char *user, const char *pass, const char *epg)) { pthread_mutex_lock(&mu); iptvFn = fn; pthread_mutex_unlock(&mu); }

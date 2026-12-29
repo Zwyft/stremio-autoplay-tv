@@ -4,6 +4,8 @@
 #include "core/keys.h"
 #include "core/i18n.h"
 #include "core/live.h"
+#include "core/iptv.h"
+#include "core/epg.h"
 #include "ui/livewall.h"
 #include "ui/shared.h"
 #include "screens/player.h"
@@ -24,6 +26,7 @@
 #include <string.h>
 #include <strings.h>
 #include <math.h>
+#include <time.h>
 
 #define MAXTAB 180
 #define COLS 6
@@ -36,6 +39,22 @@
 #define PY 76.0f
 #define PW 776.0f
 #define PH 436.5f
+
+/* the TV guide (the blue key): the catalog's channels down the left, three hours of programmes across */
+#define GX0 80.0f
+#define GCW 392.0f
+#define GTX 496.0f                     /* GX0 + GCW + 24 */
+#define GTW 1344.0f                    /* to the right edge of the preview above */
+#define GTOP 200.0f
+#define GRH 58.0f
+#define GPITCH 68.0f
+#define GVIS 12
+#define GWIN (180LL * 60)
+#define GPPS (GTW / (float)GWIN)
+static struct { int on, row, pi; long long anchor, t; float a, sc, scTo; double at; } G; /* pi: the chosen programme of the row (-1 none); t: the time it was chosen at */
+static void guide_open(void); static int guide_key(int k); static void guide_draw(void);
+static float epg_pill(float x, float y, float h, const char *label, uint32_t fg, uint32_t bg, uint32_t ring);
+static void fmt_hm(char *out, size_t cap, long long t);
 
 typedef struct { char name[96]; const LiveCh **p; LiveCh *own; int n; } Tab; /* p: the tab's channels (pointing at the catalogs', or at own: the pinned and recent ones) */
 static struct {
@@ -96,7 +115,7 @@ static const LiveCh *focused(void) { const Tab *t = cur_tab(); return t && H.idx
 
 /* ---- open / close ---- */
 static Screen over = { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL };
-static const Item *over_focused(void) { static Item one; const LiveCh *f = focused(); if (!H.open || H.leaving || H.zone != 0 || !f) return NULL; live_item(f, &one); return &one; } /* held: the channel's menu */
+static const Item *over_focused(void) { static Item one; const LiveCh *f = focused(); if (!H.open || H.leaving || H.zone != 0 || !f || G.on) return NULL; live_item(f, &one); return &one; } /* held: the channel's menu (not behind the TV guide: there OK is the guide's own) */
 static void watch(void);
 static void over_open(const Item *it) { (void)it; if (H.open && !H.leaving) watch(); } /* a tap: watch it */
 /* the keys while it is Home's page. Closed (or turned into the one over a channel and closed there), it is no page
@@ -119,7 +138,7 @@ void hub_open(int inPlayer, const char *playingId) {
   sound_play(SND_TOGGLE); fprintf(stderr, "[hub] open (%s): %d tabs, %d channels\n", inPlayer ? "over a channel" : "from Home", H.ntab, H.ntab ? H.tab[0].n : 0);
 }
 void hub_close(void) {
-  if (!H.open) return; H.open = 0; preview_place(0); tween_to(&H.a, 0, 0.34f, EASE_CSS_EASE); /* (it sinks a little as it fades: hub_draw_body) */
+  if (!H.open) return; H.open = 0; G.on = 0; preview_place(0); tween_to(&H.a, 0, 0.34f, EASE_CSS_EASE); /* (it sinks a little as it fades: hub_draw_body) */
   if (app_overlay == &over) app_overlay = NULL; /* (whichever way it was opened last: the one from Home may have become the one over a channel) */
 }
 int hub_on(void) { return H.open; }
@@ -149,6 +168,11 @@ static void watch(void) {
 }
 int hub_key(int k) {
   if (!H.open) return 0; const Tab *tb = cur_tab(); int n = tb ? tb->n : 0;
+  if (G.on) return guide_key(k); /* (the TV guide is over the hub: all keys are its own until Back) */
+  if (k == K_BLUE) { /* the TV guide */
+    if (epg_channels() <= 0) { toast(T(epg_state() == 1 ? "The TV guide is still loading…" : "No TV guide for this playlist"), 1800, NULL); return 1; }
+    if (n) { sound_play(SND_TOGGLE); guide_open(); } return 1; }
+
   if (k == K_BACK && H.zone == 0 && H.ntab) { H.zone = 1; H.okDown = 0; sound_focus(); return 1; } /* Back on the channels: up to the catalogs first */
   if (k == K_BACK || (k == K_YELLOW && H.inPlayer)) { hub_close(); return 1; } /* (on the catalogs: away; the yellow key brought it over the picture: it takes it away too) */
   if (k == K_GREEN) { const LiveCh *f = focused(); if (f) { Item one; live_item(f, &one); const Item *it = &one; int on = !live_pinned(it->id); live_pin(it, on); toast(T(on ? "Added to favorites" : "Removed from favorites"), 1600, NULL); sound_play(SND_TOGGLE); build(); } return 1; }
@@ -172,6 +196,7 @@ static void tab_pick(int i, int b) { (void)b; if (!H.open || i >= H.ntab) return
 
 /* ---- tick ---- */
 void hub_tick(float dt) {
+  G.a += ((G.on ? 1.f : 0.f) - G.a) * fminf(1, app_dt() * 16); if (G.a < 0.004f) G.a = 0; G.sc += (G.scTo - G.sc) * fminf(1, app_dt() * 14); /* (the guide fading in and out, its list sliding) */
   tween_tick(&H.a, dt); tween_tick(&H.gridY, dt); tween_tick(&H.tabX, dt); timer_tick(&H.swap, dt);
   if (!H.open) return;
   if (H.okDown && !H.holdFired && H.open && app_hold_k(H.okAt) >= 1) { H.holdFired = 1; H.okDown = 0; open_streams(); return; }
@@ -232,7 +257,7 @@ static void reach_mark(float x, float y, const char *id) {
 #define IN_LINE 0.2
 #define IN_OPEN 0.3
 void hub_draw(void) {
-  hub_draw_body(); return; /* (no entrance: it comes in with its own fade) */
+  hub_draw_body(); if (G.a > 0.003f) guide_draw(); return; /* (no entrance: it comes in with its own fade) */
   double t = H.introAt > 0 ? app_now() - H.introAt : 1e9; if (t >= IN_LINE + IN_OPEN || !H.open) { hub_draw_body(); return; }
   float k; gfx_rect(0, 0, SB_W, SB_H, RGB(4, 4, 7));
   if (t < IN_LINE) { k = (float)(t / IN_LINE); k = 1 - (1 - k) * (1 - k) * (1 - k); float w = SB_W * k, cy = SB_H / 2;
@@ -269,7 +294,7 @@ static void hub_draw_body(void) {
     gfx_alpha_tex(glow_tex(), -200 + 120 * sinf(ph), -260 + 60 * cosf(ph), 1300, 1000, col_alpha(c1 | 0xff000000u, 0.55f * gk));
     gfx_alpha_tex(glow_tex(), 900 + 100 * cosf(ph * 0.7f), 520 + 80 * sinf(ph), 1400, 900, col_alpha(c2 | 0xff000000u, 0.7f * gk)); }
   /* from Home: the focused channel plays full screen behind it once the remote rests on it (the square box is gone) */
-  if (!H.inPlayer && !hskip("peek") && f && H.open) { Item it; live_item(f, &it); lpk_want(&it, 0, 0, SB_W, SB_H); }
+  if (!H.inPlayer && !hskip("peek") && f && H.open && !G.on) { Item it; live_item(f, &it); lpk_want(&it, 0, 0, SB_W, SB_H); } /* (not behind the guide: it covers it all) */
   if (out) { float s = 0.985f + 0.015f * a; gfx_scale_push(s, s, SB_W / 2, SB_H / 2); gfx_offset_push(0, 26 * (1 - a)); }
   /* the focused channel */
   { float k = in_k(0, 0.45); gfx_opacity_push(k); gfx_offset_push(0, 22 * (1 - k)); float lx = 120, ly = 96, mw = 1100 - lx - 60;
@@ -294,6 +319,13 @@ static void hub_draw_body(void) {
       else if (!H.inPlayer && lpk_state(f->id, NULL, 0) == 1 && live_reach(f->id) >= 0) { float ph = (float)fmod(now / 0.9, 1) * 6.2832f; for (int q = 0; q <= 8; q++) { float an = ph - 2.356f + 1.5708f * q / 8; gfx_circle(lx + 10 + cosf(an) * 8, ly + 14 + sinf(an) * 8, 1.5f, ac); } text_draw(T("Tuning in…"), lx + 32, ly, 25, 700, WHITE_A(230), 0, 0, ALIGN_LEFT); }
       else if (!H.inPlayer && (lpk_state(f->id, NULL, 0) < 0 || live_reach(f->id) < 0)) { gfx_circle(lx + 6, ly + 14, 5, RGB(0xef, 0x3b, 0x3b)); text_draw(T("This channel isn't broadcasting right now"), lx + 22, ly, 25, 600, WHITE_A(220), 0, mw - 20, ALIGN_LEFT); }
       else if (H.inPlayer && c->failed && c->it && !strcmp(c->it->id, f->id)) { gfx_circle(lx + 6, ly + 14, 5, RGB(0xef, 0x3b, 0x3b)); text_draw(T("This channel isn't broadcasting right now"), lx + 22, ly, 25, 600, WHITE_A(220), 0, mw - 20, ALIGN_LEFT); }
+      /* its TV guide, when the playlist brought one for it: on now with its time, then what comes next */
+      { char eid[EPG_IDMAX]; if (iptv_epg_id(f->id, eid, sizeof eid) && epg_state() == 2) { EpgProg gc, gn; epg_now(eid, (long long)time(NULL), &gc, &gn);
+          float ey = ly + 34; char t0[20], t1[20], tm[60];
+          if (gc.title[0]) { float x = lx + epg_pill(lx, ey, 25, T("NOW"), WHITE_A(250), col_alpha(ac, 0.24f), col_alpha(ac, 0.55f)) + 12; fmt_hm(t0, sizeof t0, gc.s); fmt_hm(t1, sizeof t1, gc.e); snprintf(tm, sizeof tm, "%s – %s", t0, t1);
+            x += text_draw(tm, x, ey + 4, 21, 600, WHITE_A(170), 0, 0, ALIGN_LEFT) + 12; text_draw(gc.title, x, ey, 24, 700, WHITE_A(245), 0, lx + mw - x, ALIGN_LEFT); }
+          if (gn.title[0]) { float ny = ey + (gc.title[0] ? 33 : 0), x = lx + epg_pill(lx, ny + 3, 23, T("NEXT"), WHITE_A(190), WHITE_A(16), WHITE_A(36)) + 12; fmt_hm(t0, sizeof t0, gn.s);
+            x += text_draw(t0, x, ny + 3, 20, 600, WHITE_A(140), 0, 0, ALIGN_LEFT) + 12; text_draw(gn.title, x, ny, 21, 600, WHITE_A(190), 0, lx + mw - x, ALIGN_LEFT); } } }
       gfx_opacity_pop(); }
     gfx_offset_pop(); gfx_opacity_pop(); }
   /* the keys: under the preview (over a channel: at the right, the yellow key closing it) */
@@ -305,6 +337,7 @@ static void hub_draw_body(void) {
       if (bz > 0.003f) { gfx_opacity_push(bz); key_hint(hx, hy, K_BACK, l1, WHITE_A(200), 1); gfx_opacity_pop(); }
       hx -= bw + 22; }
     hx -= key_hint(hx, hy, K_GREEN, T(f && live_pinned(f->id) ? "Unfavorite" : "Favorite"), WHITE_A(200), 1) + 22;
+    hx -= key_hint(hx, hy, K_BLUE, T("Guide"), WHITE_A(200), 1) + 22;
     hx -= key_hint(hx, hy, K_OK, T("Hold: Streams"), WHITE_A(200), 1) + 22; key_hint(hx, hy, K_OK, T("Play"), WHITE_A(200), 1); /* (short: the keys say it) */
     gfx_opacity_pop(); }
   /* the catalogs: quiet words, the chosen one on a pill tinted with the accent that glides to it; with the focus on
@@ -365,5 +398,107 @@ static void hub_draw_body(void) {
     if (empty) xline_draw_w(&xl, xline_wait(&ws, gen, T("Loading channels…"), 1, WL_LIVE, WL_ACT_NONE, 0), SB_W / 2, GRID_TOP + 80, 27, 600, 0, WHITE_A(170), 0, ALIGN_CENTER); else xl.cur[0] = xl.old[0] = 0; }
   gfx_clip_pop();
   if (out) { gfx_offset_pop(); gfx_scale_pop(); }
+  gfx_opacity_pop();
+}
+
+/* ---- the TV guide (the blue key) ---------------------------------------------------------------- */
+/* a clock time in the TV's own zone: "8:30 PM" */
+static void fmt_hm(char *out, size_t cap, long long t) {
+  if (!out || !cap) return; out[0] = 0; time_t tt = (time_t)t; struct tm tm; if (!localtime_r(&tt, &tm)) return;
+  if (!strftime(out, cap, "%I:%M %p", &tm)) { out[0] = 0; return; }
+  if (out[0] == '0') memmove(out, out + 1, strlen(out));
+}
+/* the little NOW / NEXT tag under the channel's name: returns its width */
+static float epg_pill(float x, float y, float h, const char *label, uint32_t fg, uint32_t bg, uint32_t ring) {
+  float w = text_width(label, 16, 800, 0.9f) + 18;
+  gfx_rrect(x, y, w, h, 7, bg); if (ring) gfx_ring(x, y, w, h, 7, 1.2f, ring);
+  text_draw(label, x + 9, y + h / 2 - text_line_height(16) / 2, 16, 800, fg, 0.9f, 0, ALIGN_LEFT);
+  return w;
+}
+static const EpgProg *guide_list(int row, int *n) { /* the programmes of the row's channel (NULL when it has none) */
+  *n = 0; const Tab *t = cur_tab(); if (!t || row < 0 || row >= t->n) return NULL;
+  char eid[EPG_IDMAX]; if (!iptv_epg_id(t->p[row]->id, eid, sizeof eid)) return NULL;
+  const EpgProg *p = epg_list(eid, n); if (!p || *n <= 0) { *n = 0; return NULL; } return p;
+}
+static void guide_scroll(void) { /* the list's scroll: the chosen channel near the middle */
+  const Tab *t = cur_tab(); int n = t ? t->n : 0, s = G.row - GVIS / 2; if (s > n - GVIS) s = n - GVIS; if (s < 0) s = 0; G.scTo = (float)s;
+}
+static void guide_pick(void) { /* the programme at the chosen time (on now), else the next one, else the last */
+  int n; const EpgProg *p = guide_list(G.row, &n); G.pi = -1; guide_scroll(); if (!p || !n) return;
+  int cur = -1, nxt = -1;
+  for (int i = 0; i < n; i++) { if (p[i].s <= G.t && G.t < p[i].e) { cur = i; break; } if (p[i].s > G.t && nxt < 0) nxt = i; }
+  G.pi = cur >= 0 ? cur : nxt >= 0 ? nxt : n - 1;
+}
+static void guide_reveal(void) { /* brings the chosen programme inside the three hours shown */
+  int n; const EpgProg *p = guide_list(G.row, &n); if (!p || G.pi < 0 || G.pi >= n) return; long long half = 1800;
+  if (p[G.pi].s < G.anchor + 600) G.anchor = ((p[G.pi].s - 600) / half) * half;
+  else if (p[G.pi].e > G.anchor + GWIN - 600) G.anchor = ((p[G.pi].e - GWIN + 600 + half - 1) / half) * half;
+}
+static void guide_open(void) {
+  long long now = (long long)time(NULL);
+  G.on = 1; G.row = H.idx; G.t = now; G.anchor = (now / 1800) * 1800 - 1800; G.pi = -1; guide_pick(); G.sc = G.scTo; G.at = app_now();
+  fprintf(stderr, "[hub] guide open: row %d, programme %d\n", G.row, G.pi);
+}
+static int guide_key(int k) {
+  const Tab *t = cur_tab(); int nch = t ? t->n : 0;
+  if (k == K_BACK) { G.on = 0; fprintf(stderr, "[hub] guide close\n"); return 1; }
+  if (k == K_UP || k == K_DOWN) { int r = G.row + (k == K_DOWN ? 1 : -1); if (r >= 0 && r < nch && r != G.row) { G.row = r; guide_pick(); sound_focus(); } return 1; }
+  if (k == K_LEFT || k == K_RIGHT) { int n; const EpgProg *p = guide_list(G.row, &n); if (p && n) { int d = k == K_RIGHT ? 1 : -1, i = G.pi < 0 ? (d > 0 ? 0 : n - 1) : G.pi + d; if (i >= 0 && i < n && i != G.pi) { G.pi = i; G.t = p[i].s; guide_reveal(); sound_focus(); } } return 1; }
+  if (k == K_OK) { if (G.row >= 0 && G.row < nch) { H.idx = G.row; G.on = 0; fprintf(stderr, "[hub] guide watch: row %d\n", G.row); watch(); } return 1; } /* (watch it: the hub's own way, from Home or over the picture) */
+  return 1;
+}
+static void guide_draw(void) {
+  const Tab *t = cur_tab(); int nch = t ? t->n : 0; if (!nch || G.a <= 0.003f) return;
+  long long now = (long long)time(NULL); uint32_t ac = ACC2 | 0xff000000u, dk = RGB(10, 9, 15);
+  gfx_opacity_push(G.a);
+  gfx_rect(0, 0, SB_W, SB_H, dk);
+  gfx_alpha_tex(glow_tex(), -300, -460, 1400, 900, col_alpha(ac, 0.14f)); /* (a soft wash of the accent up top, as the hub's own light) */
+  /* the title, the catalog it shows and the keys */
+  { float tx = GX0, ty = 44, tw = text_draw(T("TV Guide"), tx, ty, 44, 800, WHITE_A(250), -0.5f, 0, ALIGN_LEFT), hy = ty + text_line_height(44) / 2, hx = GTX + GTW;
+    hx -= key_hint(hx, hy, K_BACK, T("Close"), WHITE_A(200), 1) + 22;
+    hx -= key_hint(hx, hy, K_OK, T("Watch"), WHITE_A(200), 1) + 22;
+    hx -= key_hint(hx, hy, K_RIGHT, T("Time"), WHITE_A(200), 1) + 8;
+    hx -= key_hint(hx, hy, K_LEFT, "", WHITE_A(200), 1) + 24;
+    char sub[160], nm[96]; snprintf(nm, sizeof nm, "%s", t->name); snprintf(sub, sizeof sub, "%s · %d", nm, nch);
+    float sx = tx + tw + 20, sm = hx - sx; if (sm > 40) text_draw(sub, sx, ty + text_line_height(44) / 2 - text_line_height(24) / 2, 24, 600, WHITE_A(150), 0, sm, ALIGN_LEFT); }
+  long long a0 = G.anchor, a1 = a0 + GWIN; float pps = GPPS, rowsY0 = GTOP - 10, rowsH = GVIS * GPITCH - 6;
+  /* half-hour marks and their labels */
+  { long long m = ((a0 + 1799) / 1800) * 1800; for (; m < a1; m += 1800) { float x = floorf(GTX + (float)(m - a0) * pps); if (x < GTX + 2 || x > GTX + GTW - 2) continue;
+      char lb[16]; fmt_hm(lb, sizeof lb, m); if (x + 8 + text_width(lb, 19, 600, 0) < GTX + GTW) text_draw(lb, x + 8, GTOP - 44, 19, 600, WHITE_A(150), 0, 0, ALIGN_LEFT);
+      gfx_rect(x, rowsY0, 1, rowsH, WHITE_A(15)); } }
+  /* now: a thin line in the accent down the rows, its dot on the bar */
+  { float nx = GTX + (float)(now - a0) * pps; if (nx >= GTX && nx <= GTX + GTW) { gfx_rect(nx - 1, rowsY0 + 3, 2, rowsH - 3, col_alpha(ac, 0.85f)); gfx_circle(nx, rowsY0 + 3, 4.5f, ac); } }
+  /* the channels and their programmes */
+  { int base = (int)floorf(G.sc + 0.5f);
+    gfx_clip_push(0, GTOP - 8, SB_W, GVIS * GPITCH + 2);
+    for (int r = 0; r < GVIS; r++) { int ci = base + r; if (ci < 0 || ci >= nch) break;
+      float y = GTOP + ((float)r + base - G.sc) * GPITCH; if (y > SB_H || y + GRH < GTOP - 12) continue;
+      const LiveCh *ch = t->p[ci]; int fr = ci == G.row;
+      gfx_rrect(GX0, y, GCW, GRH, 12, fr ? col_alpha(ac, 0.20f) : WHITE_A(10)); if (fr) gfx_ring(GX0, y, GCW, GRH, 12, 1.5f, col_alpha(ac, 0.62f));
+      { float lw, lh; GLuint lt; if (fit_logo(art_of(ch), 44, 34, &lw, &lh, &lt)) { float fa = gfx_tex_fade(lt); gfx_image(lt, GX0 + 14 + (44 - lw) / 2, y + (GRH - lh) / 2, lw, lh, 0, WHITE_A((int)(245 * fa)), 0, 0, 1, 1); }
+        else { float bx = GX0 + 14, by = y + (GRH - 34) / 2, bc = name_hue(ch->name, 0.55f); gfx_rrect(bx, by, 34, 34, 9, bc);
+          unsigned char c0 = (unsigned char)ch->name[0]; int bl = c0 >= 0xF0 ? 4 : c0 >= 0xE0 ? 3 : c0 >= 0xC0 ? 2 : 1, q = 0; char ini[8]; for (int k2 = 0; k2 < bl && ch->name[k2]; k2++) ini[q++] = ch->name[k2]; if (!q) ini[q++] = '?'; ini[q] = 0;
+          text_draw(ini, bx + 17, by + 17 - text_line_height(18) / 2, 18, 800, WHITE_A(235), 0, 0, ALIGN_CENTER); } }
+      text_draw(ch->name, GX0 + 70, y + GRH / 2 - text_line_height(22) / 2, 22, fr ? 700 : 600, fr ? WHITE_A(255) : WHITE_A(195), 0, GCW - 70 - 14, ALIGN_LEFT);
+      int n; const EpgProg *p = guide_list(ci, &n);
+      if (!p || !n) { text_draw(T("No TV guide data"), GTX + 16, y + GRH / 2 - text_line_height(21) / 2, 21, 600, WHITE_A(95), 0, GTW - 32, ALIGN_LEFT); continue; }
+      gfx_clip_push(GTX, y, GTW, GRH);
+      for (int i = 0; i < n; i++) { if (p[i].e <= a0) continue; if (p[i].s >= a1) break;
+        float bx = GTX + (float)(p[i].s - a0) * pps + 2, ex = GTX + (float)(p[i].e - a0) * pps - 2; if (bx < GTX + 1) bx = GTX + 1; if (ex > GTX + GTW - 1) ex = GTX + GTW - 1; float bw = ex - bx; if (bw < 4) continue;
+        int sel = fr && i == G.pi, past = p[i].e <= now, curp = !past && p[i].s <= now; float by = y + 3, bh = GRH - 6;
+        if (sel) { gfx_rrect_v(bx, by, bw, bh, 10, col_mix(ac, WHITE_A(255), 0.10f), ac); gfx_ring(bx + 1.5f, by + 1.5f, bw - 3, bh - 3, 9, 1.5f, WHITE_A(110)); } /* (the focused pill's look, as the tabs above) */
+        else { gfx_rrect(bx, by, bw, bh, 10, past ? WHITE_A(7) : curp ? col_alpha(ac, 0.17f) : WHITE_A(13)); if (curp) gfx_ring(bx, by, bw, bh, 10, 1.3f, col_alpha(ac, 0.5f)); }
+        if (bw >= 40) { uint32_t tc = sel ? ACC_FG : past ? WHITE_A(100) : curp ? WHITE_A(250) : WHITE_A(210);
+          text_draw(p[i].title, bx + 11, by + 4, 21, sel ? 700 : 600, tc, 0, bw - 22, ALIGN_LEFT);
+          if (bw >= 104) { char tb[16]; fmt_hm(tb, sizeof tb, p[i].s); text_draw(tb, bx + 11, by + 30, 15, 600, col_alpha(tc, 0.72f), 0, bw - 22, ALIGN_LEFT); } } }
+      gfx_clip_pop(); }
+    gfx_clip_pop(); }
+  /* the chosen one, whole, with its time; its channel at the right */
+  { float fy = GTOP + GVIS * GPITCH + 2, rx = GTX + GTW; int n = 0; const EpgProg *p = G.pi >= 0 ? guide_list(G.row, &n) : NULL;
+    char wn[110]; const LiveCh *ch = G.row >= 0 && G.row < nch ? t->p[G.row] : NULL; if (ch) { snprintf(wn, sizeof wn, "%s", ch->name); text_draw(wn, rx, fy + 4, 22, 600, WHITE_A(160), 0, 360, ALIGN_RIGHT); }
+    if (p && G.pi < n) { char t0[16], t1[16], when[48]; fmt_hm(t0, sizeof t0, p[G.pi].s); fmt_hm(t1, sizeof t1, p[G.pi].e); snprintf(when, sizeof when, "%s – %s", t0, t1);
+      float wx = text_draw(when, GX0, fy + 4, 22, 700, col_alpha(ac, 0.95f), 0, 0, ALIGN_LEFT), tx2 = GX0 + wx + 18, tw2 = rx - 380 - tx2;
+      if (tw2 > 80) text_draw(p[G.pi].title, tx2, fy, 26, 700, WHITE_A(240), 0, tw2, ALIGN_LEFT); }
+    else if (ch) text_draw(T("No TV guide data for this channel"), GX0, fy + 2, 23, 600, WHITE_A(130), 0, rx - GX0, ALIGN_LEFT); }
   gfx_opacity_pop();
 }

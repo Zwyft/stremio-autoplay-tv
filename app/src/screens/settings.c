@@ -42,6 +42,7 @@
 #include "ui/qrcard.h"
 #include "core/update.h"
 #include "core/iptv.h"
+#include "core/epg.h"
 #include "screens/logcard.h"
 #include "screens/welcome.h"
 #include "ui/qr.h"
@@ -631,7 +632,7 @@ static void tick(float dt) {
   ab_tick();
   { static unsigned ph; static char pa[12]; if (profiles_list_hash() != ph || strcmp(pa, profiles_active())) { ph = profiles_list_hash(); snprintf(pa, sizeof pa, "%s", profiles_active()); set_count(profS, prof_opts()); S.dirty = 1; } } /* a profile made, renamed or gone */
   if (usb_serial() != usbSeen) { usb_row(); play_layout(); S.dirty = 1; } /* a drive came or went, or its switch moved */
-  { static unsigned ipSeen; if (iptv_gen() != ipSeen) { ipSeen = iptv_gen(); int ac = cat_of(iptvS); if (ac >= 0) { cats[ac].n = iptv_rows(); if (S.cat == ac && S.idx >= cats[ac].n) S.idx = cats[ac].n > 0 ? cats[ac].n - 1 : 0; } S.dirty = 1; } } /* the IPTV playlist loading or gone: its rows follow */
+  { static unsigned ipSeen, egSeen; if (iptv_gen() != ipSeen || epg_gen() != egSeen) { ipSeen = iptv_gen(); egSeen = epg_gen(); int ac = cat_of(iptvS); if (ac >= 0) { cats[ac].n = iptv_rows(); if (S.cat == ac && S.idx >= cats[ac].n) S.idx = cats[ac].n > 0 ? cats[ac].n - 1 : 0; } S.dirty = 1; } } /* the IPTV playlist loading or gone: its rows follow */
   if (update_serial() != aboutSeen) { for (int i = 0; i < ncat; i++) if (cats[i].opts == supS) { cats[i].n = about_opts(); if (S.cat == i && S.idx >= cats[i].n) S.idx = cats[i].n - 1; } S.dirty = 1; } /* the update moved on: its rows follow */
   { int fr = (S.zone == 1 || S.zone == 2) && S.cat == S.shown && S.idx < cats[S.shown].n && S.idx < MAXROWS && pv_kind(&cats[S.shown].opts[S.idx]) ? S.idx : -1; if (fr != pvFocusRow) { pvFocusRow = fr; pvFocusAt = app_now(); if (fr >= 0) pvKindFocusAt[pv_kind(&cats[S.shown].opts[fr])] = pvFocusAt; } } /* (a preview row focused: its scene plays from here) */
   if (S.dirty) layout();

@@ -36,6 +36,8 @@ unsigned char *net_fetch_sync(const char *url, size_t *len, int *status, int tim
 void net_fetch_stats(long *n, long *fresh); /* the synchronous fetches so far, and how many opened a new connection */
 /* the same with one extra request header ("Authorization: Bearer ..."), NULL for none */
 unsigned char *net_fetch_sync_hdr(const char *url, const char *extraHeader, size_t *len, int *status, int timeoutMs);
+/* the same, stopped once the body would pass maxBytes (a guide that is too big is not taken): NULL with status 0 */
+unsigned char *net_fetch_max(const char *url, size_t maxBytes, size_t *len, int *status, int timeoutMs);
 /* a blocking POST on a handle of its own (headers: a NULL-ended list of "Name: value"): the status, 0 for no answer */
 int net_post_sync(const char *url, const char *const *headers, const void *body, size_t len, int timeoutMs);
 

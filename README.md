@@ -64,7 +64,8 @@ chip and internet line, then starts the best one.</p>
 | **Opens on Home** — No login, tour or sign-in screen. Stremio account sync is optional. | **Subtitles off by default** — Turn on any soft or embedded track from the player menu. |
 | **Live TV art** — Live channels show their own match cards, crests and logos, not the addon's shared badge. | **Self-updates** — Checks the SHA-256 and installs the GitHub release over itself. Your data stays. |
 | **Small, English-only** — No translation packs, about 6 MB saved. | **Origin stays** — Catalogs, Library, Continue Watching and the player controls are Stremio Origin's own. |
-| **Your own IPTV** — Add an M3U playlist link or an Xtream Codes login from your phone (**Settings › Live TV › IPTV playlist**). Its channels join the Live TV row, All channels, groups, favorites and channel zapping, in the same look as the rest of the app. | **Stays on your TV** — The playlist is kept on the TV only. Remove it in **Settings › Live TV** at any time. |
+| **Your own IPTV** — Add an M3U playlist link or an Xtream Codes login from your phone (**Settings › Live TV › IPTV playlist**). Its channels join the Live TV row, All channels, groups, favorites and channel zapping, in the same look as the rest of the app. | **TV guide** — Press the **blue** key in All channels for the program guide: what is on now and next under the channel's name, and three hours of programs across. It uses the playlist's own XMLTV guide link or the Xtream server's guide (`xmltv.php`). |
+| **Stays on your TV** — The playlist is kept on the TV only. Remove it in **Settings › Live TV** at any time. | |
 
 ## How it picks a stream
 
@@ -103,7 +104,8 @@ TV probe, code paths and test results: [DEVELOPMENT.md](DEVELOPMENT.md).
 - **Optional:** Stremio sign-in (Settings › Sign in) syncs library and addons. Real-Debrid or another debrid inside Torrentio gives direct links. Trakt is under Settings › Trakt.
 - **Torrents need peers** and an ISP that allows BitTorrent.
 - **IPTV needs a playlist:** an M3U/M3U8 link or an Xtream Codes server, username and password from your provider. Channels play from the provider's own servers; a dead channel says it is not broadcasting right now.
-- **Current source version:** `1.2.5-autoplay` (versionCode 10206).
+- **TV guide needs guide data:** the guide comes from the playlist's own XMLTV link (`x-tvg-url` / `url-tvg` in the M3U header, up to 6 links) or the Xtream server's `xmltv.php`. If your list has no guide link, paste one under **TV guide link (optional)** on the phone page. Channels match the guide by their `tvg-id` / `epg_channel_id`; a channel without a match shows "No TV guide data". A `.gz` guide is unpacked on the TV. The guide loads at app start or when the playlist is saved.
+- **Current source version:** `1.2.6-autoplay` (versionCode 10207).
 
 ## Build from source
 

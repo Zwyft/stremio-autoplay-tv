@@ -66,7 +66,7 @@ static int resolve(void) {
 /* ---- requests ------------------------------------------------------------------------------- */
 typedef struct Req {
   unsigned id; char *url, *hdr, *post, *ctype, *method; size_t postLen; NetCb cb; void *ud; long timeoutMs; cJSON *json; /* postLen: a raw body (net_send), else post is text; json: the body already parsed on the worker */
-  int status; unsigned char *body; size_t len, cap; int cancelled, done;
+  int status; unsigned char *body; size_t len, cap, max; int cancelled, done;
   int size; double total;  /* net_size: only the headers are read */
   int file;                /* net_file: url is a local path */
   double startMs;          /* when a worker took it (monotonic ms): net_running_ms */
@@ -85,7 +85,7 @@ static unsigned nextId = 1; static int npending;
 
 static size_t on_data(char *p, size_t s, size_t n, void *ud) {
   Req *r = ud; size_t add = s * n;
-  if (r->cancelled) return 0;
+  if (r->cancelled || (r->max && r->len + add > r->max)) return 0; /* (over its size limit: the transfer stops) */
   if (r->len + add + 1 > r->cap) { r->cap = (r->len + add + 1) * 2; r->body = realloc(r->body, r->cap); }
   memcpy(r->body + r->len, p, add); r->len += add; r->body[r->len] = 0; return add;
 }
@@ -384,8 +384,8 @@ void net_pump(void) {
 unsigned char *net_fetch_sync(const char *url, size_t *len, int *status, int timeoutMs) { return net_fetch_sync_hdr(url, NULL, len, status, timeoutMs); }
 static long fetchN, fetchNew; /* fetches, and the new connections they made (the rest reused one) */
 void net_fetch_stats(long *n, long *fresh) { *n = __atomic_load_n(&fetchN, __ATOMIC_RELAXED); *fresh = __atomic_load_n(&fetchNew, __ATOMIC_RELAXED); }
-unsigned char *net_fetch_sync_hdr(const char *url, const char *hdr, size_t *len, int *status, int timeoutMs) {
-  Req r; memset(&r, 0, sizeof r); r.url = (char *)url;
+static unsigned char *fetch_sync_lim(const char *url, const char *hdr, size_t max, size_t *len, int *status, int timeoutMs) {
+  Req r; memset(&r, 0, sizeof r); r.url = (char *)url; r.max = max;
   int keep; CURL *c = thread_handle(&keep); if (!c) { *status = 0; *len = 0; return NULL; }
   struct curl_slist *hs = hdr ? f_slist_append(NULL, hdr) : NULL; if (hs) f_easy_setopt(c, CURLOPT_HTTPHEADER, hs);
   f_easy_setopt(c, CURLOPT_URL, url); f_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_data); f_easy_setopt(c, CURLOPT_WRITEDATA, &r); struct curl_slist *pin = ts_pin(c, url);
@@ -401,6 +401,8 @@ unsigned char *net_fetch_sync_hdr(const char *url, const char *hdr, size_t *len,
   if (*status != 200 && *status != 206) { free(r.body); return NULL; }
   return r.body;
 }
+unsigned char *net_fetch_sync_hdr(const char *url, const char *hdr, size_t *len, int *status, int timeoutMs) { return fetch_sync_lim(url, hdr, 0, len, status, timeoutMs); }
+unsigned char *net_fetch_max(const char *url, size_t maxBytes, size_t *len, int *status, int timeoutMs) { return fetch_sync_lim(url, NULL, maxBytes, len, status, timeoutMs); }
 
 /* a POST that blocks (its own handle, nothing shared with the other requests): for the crash report, which may run
    before the app's own requests start. The status (0: no answer); nothing is kept of the answer */

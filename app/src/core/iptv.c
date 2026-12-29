@@ -1,5 +1,6 @@
 #include "core/iptv.h"
 #include "core/app.h"
+#include "core/epg.h"
 #include "core/httpd.h"
 #include "core/json.h"
 #include "core/net.h"
@@ -17,19 +18,20 @@
 #define IPTV_MAXCH 1000     /* channels per group (live.c's MAXCH) */
 #define IPTV_MAXTOTAL 4000  /* channels in all */
 #define IPTV_URL 768        /* a channel's address kept (M3U link), or its stream id (Xtream) */
+#define IPTV_EPID 80        /* its guide id (tvg-id, epg_channel_id) */
 
-typedef struct { LiveCh c; char url[IPTV_URL]; } ICh;
+typedef struct { LiveCh c; char url[IPTV_URL]; char epid[IPTV_EPID]; } ICh;
 typedef struct { char title[96]; ICh *ch; int n, cap; } IGroup;
-typedef struct { IGroup g[IPTV_MAXG]; int ng, nch; } IData;
-typedef struct { unsigned tok; char mode[8], url[1024], user[128], pass[128]; } FetchCfg;
+typedef struct { IGroup g[IPTV_MAXG]; int ng, nch; char epg[EPG_MAXURL][EPG_URLMAX]; int nepg; } IData;
+typedef struct { unsigned tok; char mode[8], url[1024], user[128], pass[128], epg[EPG_URLMAX]; } FetchCfg;
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 /* the settings: written on the main thread only (init, a save from the phone, clear); the list is built from them */
-static char cfgMode[8], cfgUrl[1024], cfgUser[128], cfgPass[128];
+static char cfgMode[8], cfgUrl[1024], cfgUser[128], cfgPass[128], cfgEpg[EPG_URLMAX];
 /* under mu: the list, its generation, the fetch in progress, the last result, and what the phone sent */
 static IData *data; static unsigned gen, cfgGen, fetchTok; static int state; /* 0 none, 1 loading, 2 ready, 3 failed */
 static char err[96];
-static struct { int has; char mode[8], url[1024], user[128], pass[128]; } pend;
+static struct { int has; char mode[8], url[1024], user[128], pass[128], epg[EPG_URLMAX]; } pend;
 
 static void free_data(IData *d) { if (!d) return; for (int i = 0; i < d->ng; i++) free(d->g[i].ch); free(d); }
 int iptv_id(const char *id) { return id && !strncmp(id, IPTV_PFX, 5); }
@@ -92,8 +94,29 @@ static void json_id(const cJSON *v, char *out, size_t cap) {
   if (cJSON_IsBool(v)) snprintf(out, cap, "%d", cJSON_IsTrue(v) ? 1 : 0);
 }
 
+/* the playlist's own guide links: the M3U header's x-tvg-url (or url-tvg), one or more comma-separated links */
+static void add_epg_url(IData *d, const char *u, size_t n) {
+  if (d->nepg >= EPG_MAXURL || n == 0) return;
+  while (n && (*u == ' ' || *u == '\t')) { u++; n--; }
+  while (n && (u[n - 1] == ' ' || u[n - 1] == '\t' || u[n - 1] == '\r')) n--;
+  if (n == 0 || n >= EPG_URLMAX) return;
+  char t[EPG_URLMAX]; memcpy(t, u, n); t[n] = 0;
+  if (strncasecmp(t, "http://", 7) && strncasecmp(t, "https://", 8)) return;
+  for (const char *c = t; *c; c++) if ((unsigned char)*c <= 0x20 || (unsigned char)*c == 0x7f || *c == '"') return;
+  snprintf(d->epg[d->nepg], EPG_URLMAX, "%s", t); d->nepg++;
+}
+static void header_epg(const char *line, IData *d) {
+  static const char *keys[] = { "x-tvg-url=", "url-tvg=", "tvg-url=" };
+  for (int k = 0; k < 3; k++) { size_t kl = strlen(keys[k]);
+    for (const char *p = line; (p = strstr(p, keys[k])); p += kl) {
+      if (p != line && p[-1] != ' ' && p[-1] != '\t') continue;
+      const char *v = p + kl; if (*v != '"' && *v != '\'') continue; char q = *v++; const char *e = strchr(v, q); if (!e) break;
+      for (const char *s = v; s < e; ) { const char *c = memchr(s, ',', (size_t)(e - s)), *ce = c ? c : e; add_epg_url(d, s, (size_t)(ce - s)); if (!c) break; s = c + 1; }
+      return; } }
+}
+
 /* ---- building the list (on the fetch thread) ---------------------------------------------------- */
-static int add_ch(IData *d, const char *group, const char *name, const char *logo, const char *id, const char *url) {
+static int add_ch(IData *d, const char *group, const char *name, const char *logo, const char *id, const char *url, const char *epid) {
   if (d->nch >= IPTV_MAXTOTAL) return 0;
   int gi = -1; for (int i = 0; i < d->ng; i++) if (!strcmp(d->g[i].title, group)) { gi = i; break; }
   if (gi < 0) { if (d->ng >= IPTV_MAXG) return 0; gi = d->ng++; memset(&d->g[gi], 0, sizeof d->g[gi]); utf8_cp(d->g[gi].title, sizeof d->g[gi].title, group); }
@@ -105,6 +128,7 @@ static int add_ch(IData *d, const char *group, const char *name, const char *log
   utf8_cp(c->c.name, sizeof c->c.name, name);
   if (logo && logo[0]) utf8_cp(c->c.logo, sizeof c->c.logo, logo);
   snprintf(c->url, sizeof c->url, "%s", url);
+  if (epid && epid[0]) utf8_cp(c->epid, sizeof c->epid, epid);
   g->n++; d->nch++; return 1;
 }
 /* a fetched body as a NUL-ended buffer ("" with msg set when it could not be fetched) */
@@ -117,13 +141,14 @@ static char *fetch_body(const char *url, int timeoutMs, int *status, char *msg, 
 static int load_m3u(const FetchCfg *fc, IData *d, char *msg, size_t mcap) {
   int status = 0; char *buf = fetch_body(fc->url, 45000, &status, msg, mcap); if (!buf) return 0;
   char *p = buf; if ((unsigned char)p[0] == 0xef && (unsigned char)p[1] == 0xbb && (unsigned char)p[2] == 0xbf) p += 3;
-  char grp[96] = "", logo[300] = "", name[96] = "", extgrp[96] = ""; int haveInf = 0, lines = 0, sawM3u = 0;
+  int custom = fc->epg[0] != 0; if (custom) add_epg_url(d, fc->epg, strlen(fc->epg)); /* the link typed on the phone wins over the header's */
+  char grp[96] = "", logo[300] = "", name[96] = "", extgrp[96] = "", epid[IPTV_EPID] = ""; int haveInf = 0, lines = 0, sawM3u = 0;
   for (char *ln = p; ln && *ln; ) {
     char *nl = strchr(ln, '\n'); if (nl) *nl = 0; trim(ln); lines++;
-    if (!strncmp(ln, "#EXTM3U", 7)) sawM3u = 1;
+    if (!strncmp(ln, "#EXTM3U", 7)) { sawM3u = 1; if (!custom) header_epg(ln, d); }
     else if (!strncmp(ln, "#EXTINF", 7)) {
-      char tvg[96]; grp[0] = logo[0] = name[0] = extgrp[0] = 0; tvg[0] = 0;
-      m3u_attr(ln, "group-title", grp, sizeof grp); m3u_attr(ln, "tvg-logo", logo, sizeof logo); m3u_attr(ln, "tvg-name", tvg, sizeof tvg);
+      char tvg[96]; grp[0] = logo[0] = name[0] = extgrp[0] = 0; tvg[0] = 0; epid[0] = 0;
+      m3u_attr(ln, "group-title", grp, sizeof grp); m3u_attr(ln, "tvg-logo", logo, sizeof logo); m3u_attr(ln, "tvg-name", tvg, sizeof tvg); m3u_attr(ln, "tvg-id", epid, sizeof epid);
       const char *comma = strrchr(ln, ','); char nm[300] = ""; if (comma) { snprintf(nm, sizeof nm, "%s", comma + 1); trim(nm); }
       snprintf(name, sizeof name, "%s", nm[0] ? nm : tvg); haveInf = 1;
     } else if (ln[0] == '#') {
@@ -132,7 +157,9 @@ static int load_m3u(const FetchCfg *fc, IData *d, char *msg, size_t mcap) {
       if (!strncasecmp(ln, "http://", 7) || !strncasecmp(ln, "https://", 8)) {
         if (strlen(ln) < IPTV_URL && name[0]) {
           const char *g = grp[0] ? grp : extgrp[0] ? extgrp : "Other"; char id[24]; snprintf(id, sizeof id, "%016llx", fnv64(ln));
-          add_ch(d, g, name, logo, id, ln); }
+          char ep[IPTV_EPID] = ""; /* (each channel's own line holds its tvg-id: read it in the #EXTINF branch) */
+          (void)ep;
+          add_ch(d, g, name, logo, id, ln, epid); }
       }
       haveInf = 0;
     }
@@ -153,6 +180,8 @@ static int load_xt(const FetchCfg *fc, IData *d, char *msg, size_t mcap) {
   if (!j) { snprintf(msg, mcap, "The server did not answer the Xtream API"); return 0; }
   double auth = js_numstr(js_obj(j, "user_info"), "auth", 0); cJSON_Delete(j);
   if (auth != 1) { snprintf(msg, mcap, "The Xtream login was refused"); return 0; }
+  /* the server's own guide: <server>/xmltv.php?username=..&password=.. */
+  { int w = snprintf(d->epg[0], EPG_URLMAX, "%s/xmltv.php?username=%s&password=%s", host, ue, pe); if (w > 0 && w < EPG_URLMAX) d->nepg = 1; }
   /* 2. the live categories: their ids and names */
   char (*catId)[40] = calloc(64, sizeof *catId), (*catName)[96] = calloc(64, sizeof *catName); int ncat = 0;
   if (catId && catName) {
@@ -168,12 +197,13 @@ static int load_xt(const FetchCfg *fc, IData *d, char *msg, size_t mcap) {
   if (!cJSON_IsArray(j)) { cJSON_Delete(j); free(catId); free(catName); snprintf(msg, mcap, "The server sent no live channels"); return 0; }
   const cJSON *s; cJSON_ArrayForEach(s, j) {
     const char *nm = js_str(s, "name", ""); if (!nm[0]) continue;
-    char sid[40], cid[40]; json_id(cJSON_GetObjectItemCaseSensitive(s, "stream_id"), sid, sizeof sid); if (!sid[0]) continue;
+    char sid[40], cid[40], epid[IPTV_EPID] = ""; json_id(cJSON_GetObjectItemCaseSensitive(s, "stream_id"), sid, sizeof sid); if (!sid[0]) continue;
     json_id(cJSON_GetObjectItemCaseSensitive(s, "category_id"), cid, sizeof cid);
+    json_id(cJSON_GetObjectItemCaseSensitive(s, "epg_channel_id"), epid, sizeof epid);
     const char *g = "Other"; for (int i = 0; i < ncat; i++) if (!strcmp(catId[i], cid)) { g = catName[i][0] ? catName[i] : "Other"; break; }
     const char *icon = js_str(s, "stream_icon", ""); if (strncasecmp(icon, "http://", 7) && strncasecmp(icon, "https://", 8)) icon = "";
     char key[400]; snprintf(key, sizeof key, "%s|%s", host, sid); char id[24]; snprintf(id, sizeof id, "%016llx", fnv64(key));
-    add_ch(d, g, nm, icon, id, sid);
+    add_ch(d, g, nm, icon, id, sid, epid);
   }
   cJSON_Delete(j); free(catId); free(catName);
   if (!d->nch) { snprintf(msg, mcap, "No live channels on this Xtream login"); return 0; }
@@ -187,18 +217,25 @@ static void *fetch_main(void *arg) {
   else if (!strcmp(fc->mode, "m3u")) ok = load_m3u(fc, nd, msg, sizeof msg);
   else ok = load_xt(fc, nd, msg, sizeof msg);
   if (ok && nd->nch <= 0) { ok = 0; snprintf(msg, sizeof msg, "No channels in the list"); }
+  /* the channel ids the TV guide is read for: each channel's tvg-id (M3U) or epg_channel_id (Xtream) */
+  char (*ids)[EPG_IDMAX] = NULL; int nids = 0;
+  if (ok && nd) { ids = malloc(sizeof *ids * (size_t)(nd->nch > 0 ? nd->nch : 1));
+    if (ids) for (int g = 0; g < nd->ng; g++) for (int k = 0; k < nd->g[g].n; k++) { const char *e = nd->g[g].ch[k].epid; if (!e[0]) continue;
+      int dup = 0; for (int i = 0; i < nids && !dup; i++) if (!strcmp(ids[i], e)) dup = 1;
+      if (!dup) { snprintf(ids[nids], EPG_IDMAX, "%s", e); nids++; } } }
   unsigned tok = fc->tok; free(fc);
   pthread_mutex_lock(&mu);
-  if (tok != fetchTok) { pthread_mutex_unlock(&mu); free_data(nd); return NULL; }
+  if (tok != fetchTok) { pthread_mutex_unlock(&mu); free(ids); free_data(nd); return NULL; }
   if (ok) {
     IData *old = data; data = nd; state = 2; err[0] = 0; gen++;
     int nch = nd->nch, ng = nd->ng;
-    pthread_mutex_unlock(&mu); free_data(old);
+    epg_post(nd->epg, nd->nepg, ids, ids ? nids : 0); /* (the main thread starts it on its next frame) */
+    pthread_mutex_unlock(&mu); free(ids); free_data(old);
     fprintf(stderr, "[iptv] loaded %d channels in %d groups\n", nch, ng);
   } else {
     state = 3; snprintf(err, sizeof err, "%s", msg[0] ? msg : "Could not load the playlist"); gen++;
     char e[110]; snprintf(e, sizeof e, "%s", err);
-    pthread_mutex_unlock(&mu); free_data(nd);
+    pthread_mutex_unlock(&mu); free(ids); free_data(nd);
     fprintf(stderr, "[iptv] load failed: %s\n", e);
   }
   return NULL;
@@ -207,11 +244,12 @@ static void start_fetch(void) {
   if (!cfgMode[0]) return;
   FetchCfg *fc = calloc(1, sizeof *fc); if (!fc) return;
   snprintf(fc->mode, sizeof fc->mode, "%s", cfgMode); snprintf(fc->url, sizeof fc->url, "%s", cfgUrl);
-  snprintf(fc->user, sizeof fc->user, "%s", cfgUser); snprintf(fc->pass, sizeof fc->pass, "%s", cfgPass);
+  snprintf(fc->user, sizeof fc->user, "%s", cfgUser); snprintf(fc->pass, sizeof fc->pass, "%s", cfgPass); snprintf(fc->epg, sizeof fc->epg, "%s", cfgEpg);
   pthread_mutex_lock(&mu);
   fc->tok = ++fetchTok;
   IData *old = data; data = NULL; state = 1; err[0] = 0; gen++; /* the old list goes while the new one loads */
   pthread_mutex_unlock(&mu); free_data(old);
+  epg_reset(); /* (the old guide goes with it; its own link comes with the new list) */
   pthread_t th; if (pthread_create(&th, NULL, fetch_main, fc)) { pthread_mutex_lock(&mu); if (fc->tok == fetchTok) { state = 3; snprintf(err, sizeof err, "Could not start the load"); gen++; } pthread_mutex_unlock(&mu); free(fc); }
   else pthread_detach(th);
   fprintf(stderr, "[iptv] loading (%s)\n", cfgMode);
@@ -225,27 +263,29 @@ void iptv_init(void) {
   snprintf(cfgUrl, sizeof cfgUrl, "%s", store_get("iptvUrl", ""));
   snprintf(cfgUser, sizeof cfgUser, "%s", store_get("iptvUser", ""));
   snprintf(cfgPass, sizeof cfgPass, "%s", store_get("iptvPass", ""));
+  snprintf(cfgEpg, sizeof cfgEpg, "%s", store_get("iptvEpg", ""));
   if (strcmp(cfgMode, "m3u") && strcmp(cfgMode, "xt")) cfgMode[0] = 0;
-  if (!cfgMode[0] || !cfgUrl[0]) { cfgMode[0] = cfgUrl[0] = cfgUser[0] = cfgPass[0] = 0; return; }
+  if (!cfgMode[0] || !cfgUrl[0]) { cfgMode[0] = cfgUrl[0] = cfgUser[0] = cfgPass[0] = cfgEpg[0] = 0; return; }
   if (!strcmp(cfgMode, "xt")) norm_host(cfgUrl, sizeof cfgUrl);
   fprintf(stderr, "[iptv] saved playlist found (%s)\n", cfgMode);
   start_fetch();
 }
 void iptv_clear(void) {
-  store_set("iptvMode", ""); store_set("iptvUrl", ""); store_set("iptvUser", ""); store_set("iptvPass", "");
-  cfgMode[0] = cfgUrl[0] = cfgUser[0] = cfgPass[0] = 0;
+  store_set("iptvMode", ""); store_set("iptvUrl", ""); store_set("iptvUser", ""); store_set("iptvPass", ""); store_set("iptvEpg", "");
+  cfgMode[0] = cfgUrl[0] = cfgUser[0] = cfgPass[0] = cfgEpg[0] = 0;
   pthread_mutex_lock(&mu); fetchTok++; IData *old = data; data = NULL; state = 0; err[0] = 0; gen++; cfgGen++; pthread_mutex_unlock(&mu);
-  free_data(old); fprintf(stderr, "[iptv] playlist removed\n");
+  free_data(old); epg_reset(); fprintf(stderr, "[iptv] playlist removed\n");
 }
 void iptv_tick(void) {
   static unsigned seenGen; static int inited;
   if (!inited) { inited = 1; iptv_init(); seenGen = iptv_gen(); } /* (the first frame: after the network layer is up) */
-  int has = 0; struct { char mode[8], url[1024], user[128], pass[128]; } p;
-  pthread_mutex_lock(&mu); if (pend.has) { snprintf(p.mode, sizeof p.mode, "%s", pend.mode); snprintf(p.url, sizeof p.url, "%s", pend.url); snprintf(p.user, sizeof p.user, "%s", pend.user); snprintf(p.pass, sizeof p.pass, "%s", pend.pass); pend.has = 0; has = 1; } pthread_mutex_unlock(&mu);
+  epg_tick(); /* (main thread: starts a guide a finished playlist handed over, drops the old one) */
+  int has = 0; struct { char mode[8], url[1024], user[128], pass[128], epg[EPG_URLMAX]; } p;
+  pthread_mutex_lock(&mu); if (pend.has) { snprintf(p.mode, sizeof p.mode, "%s", pend.mode); snprintf(p.url, sizeof p.url, "%s", pend.url); snprintf(p.user, sizeof p.user, "%s", pend.user); snprintf(p.pass, sizeof p.pass, "%s", pend.pass); snprintf(p.epg, sizeof p.epg, "%s", pend.epg); pend.has = 0; has = 1; } pthread_mutex_unlock(&mu);
   if (has) {
-    snprintf(cfgMode, sizeof cfgMode, "%s", p.mode); snprintf(cfgUrl, sizeof cfgUrl, "%s", p.url); snprintf(cfgUser, sizeof cfgUser, "%s", p.user); snprintf(cfgPass, sizeof cfgPass, "%s", p.pass);
+    snprintf(cfgMode, sizeof cfgMode, "%s", p.mode); snprintf(cfgUrl, sizeof cfgUrl, "%s", p.url); snprintf(cfgUser, sizeof cfgUser, "%s", p.user); snprintf(cfgPass, sizeof cfgPass, "%s", p.pass); snprintf(cfgEpg, sizeof cfgEpg, "%s", p.epg);
     if (!strcmp(cfgMode, "xt")) norm_host(cfgUrl, sizeof cfgUrl);
-    store_set("iptvMode", cfgMode); store_set("iptvUrl", cfgUrl); store_set("iptvUser", cfgUser); store_set("iptvPass", cfgPass);
+    store_set("iptvMode", cfgMode); store_set("iptvUrl", cfgUrl); store_set("iptvUser", cfgUser); store_set("iptvPass", cfgPass); store_set("iptvEpg", cfgEpg);
     cfgGen++; start_fetch();
   }
   unsigned g = iptv_gen();
@@ -286,25 +326,37 @@ int iptv_streams(const char *id, Stream *out, int max) {
   }
   return n;
 }
+int iptv_epg_id(const char *id, char *out, size_t cap) {
+  if (out && cap) out[0] = 0; if (!id || !out || !cap) return 0;
+  pthread_mutex_lock(&mu); int ok = 0;
+  if (data) for (int g = 0; g < data->ng && !ok; g++) for (int k = 0; k < data->g[g].n; k++) if (!strcmp(data->g[g].ch[k].c.id, id)) { if (data->g[g].ch[k].epid[0]) { snprintf(out, cap, "%s", data->g[g].ch[k].epid); ok = 1; } break; }
+  pthread_mutex_unlock(&mu); return ok;
+}
 void iptv_state_text(char *out, size_t cap) {
   if (!out || !cap) return; out[0] = 0; if (!cfgMode[0]) return;
   pthread_mutex_lock(&mu); int st = state, nch = data ? data->nch : 0; char e[110]; snprintf(e, sizeof e, "%s", err); pthread_mutex_unlock(&mu);
   const char *kind = !strcmp(cfgMode, "xt") ? "Xtream login" : "M3U playlist";
   if (st == 1) snprintf(out, cap, "%s · loading channels…", kind);
   else if (st == 3) snprintf(out, cap, "%s%s%s", kind, e[0] ? " · " : "", e);
-  else if (st == 2) snprintf(out, cap, "%s · %d channels", kind, nch);
+  else if (st == 2) { int es = epg_state();
+    if (es == 1) snprintf(out, cap, "%s · %d channels · TV guide loading…", kind, nch);
+    else if (epg_channels() > 0) snprintf(out, cap, "%s · %d channels · TV guide: %d channels", kind, nch, epg_channels());
+    else snprintf(out, cap, "%s · %d channels · no TV guide", kind, nch); }
   else snprintf(out, cap, "%s", kind);
 }
 /* the phone page's Save (server thread): checked, kept for the main thread's next frame */
-int iptv_from_phone(const char *kind, const char *url, const char *user, const char *pass) {
+int iptv_from_phone(const char *kind, const char *url, const char *user, const char *pass, const char *epg) {
   if (!kind || !url) return 0;
   char m[8]; if (!strcmp(kind, "m3u")) snprintf(m, sizeof m, "m3u"); else if (!strcmp(kind, "xt")) snprintf(m, sizeof m, "xt"); else return 0;
   char u[1024]; snprintf(u, sizeof u, "%s", url); trim(u);
-  char us[128] = "", pw[128] = "";
+  char us[128] = "", pw[128] = "", eg[EPG_URLMAX] = "";
   if (!strcmp(m, "m3u")) {
     if (strncasecmp(u, "http://", 7) && strncasecmp(u, "https://", 8)) return 0;
     if (!u[7] || strlen(u) > 950) return 0;
     for (const char *c = u; *c; c++) if ((unsigned char)*c <= 0x20 || (unsigned char)*c == 0x7f) return 0;
+    if (epg) { snprintf(eg, sizeof eg, "%s", epg); trim(eg); /* (optional: a TV guide link of the viewer's own) */
+      if (eg[0]) { if ((strncasecmp(eg, "http://", 7) && strncasecmp(eg, "https://", 8)) || strlen(eg) > 950) return 0;
+        for (const char *c = eg; *c; c++) if ((unsigned char)*c <= 0x20 || (unsigned char)*c == 0x7f) return 0; } }
   } else {
     char t[320]; snprintf(t, sizeof t, "%s", u); norm_host(t, sizeof t); if (!t[0]) return 0; snprintf(u, sizeof u, "%s", t);
     const char *h = strstr(u, "://") + 3; if (!*h || strlen(h) > 280) return 0;
@@ -314,6 +366,6 @@ int iptv_from_phone(const char *kind, const char *url, const char *user, const c
     for (const char *c = us; *c; c++) if ((unsigned char)*c <= 0x20 || (unsigned char)*c == 0x7f) return 0;
     for (const char *c = pw; *c; c++) if ((unsigned char)*c <= 0x20 || (unsigned char)*c == 0x7f) return 0;
   }
-  pthread_mutex_lock(&mu); snprintf(pend.mode, sizeof pend.mode, "%s", m); snprintf(pend.url, sizeof pend.url, "%s", u); snprintf(pend.user, sizeof pend.user, "%s", us); snprintf(pend.pass, sizeof pend.pass, "%s", pw); pend.has = 1; pthread_mutex_unlock(&mu);
+  pthread_mutex_lock(&mu); snprintf(pend.mode, sizeof pend.mode, "%s", m); snprintf(pend.url, sizeof pend.url, "%s", u); snprintf(pend.user, sizeof pend.user, "%s", us); snprintf(pend.pass, sizeof pend.pass, "%s", pw); snprintf(pend.epg, sizeof pend.epg, "%s", eg); pend.has = 1; pthread_mutex_unlock(&mu);
   return 1;
 }
