@@ -63,6 +63,7 @@ need_text app/src/screens/livehub.c 'T("NOW")' "EPG: now and next under the chan
 need_text app/src/core/iptv.c "ALL_SOURCES" "EPG: the giant ALL_SOURCES guide is left out"
 need_text app/src/core/iptv.c "select_epg" "EPG: country guide links chosen for the playlist"
 need_text app/src/core/epg.c "id_key" "EPG: loose guide id match (Free-TV / epgshare)"
+need_text app/src/core/epg.c "epg_next_name" "EPG: a renamed numbered epgshare file (US1 -> US2) is tried once more"
 
 need_text app/src/main.c "always Home" "app starts on Home, no login"
 need_text app/src/core/i18n.c "English only" "English only, no dictionaries"

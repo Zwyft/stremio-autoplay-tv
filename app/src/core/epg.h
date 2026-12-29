@@ -7,7 +7,9 @@
      channel id is taken as it is first; when no playlist id is equal to it, loose forms are tried too (lower
      case, letters and digits only, no trailing country part and no trailing HD/SD mark), so Free-TV's
      "BBCOne.uk" finds epgshare's "BBC.One.HD.uk"; an id of another country (when both have one) is never
-     paired with it.
+     paired with it. The loose form also allows a number after the country part (epgshare's "us2" files) and
+     leaves out filler words after the name (TV, Live, Stream, National, Channel, Network, Official, Television).
+   - A numbered epgshare link that answers 404 (US1 is now US2) is tried once more with its next number.
    - The guide lives in memory only: programmes from 6 hours ago to 5 days ahead, up to 300 per channel and
      80000 in all. epg_reset (playlist changed or removed) drops it. */
 #ifndef SB_EPG_H
