@@ -1,6 +1,6 @@
 #include "core/taste.h"
-/* Settings: one grid 1600 wide, the categories as plain rows on the left (grouped by task, Log out on its own at
-   the end), the focused category's settings on a see-through panel beside them; one accent highlight glides from
+/* Settings: one grid 1600 wide, the categories as plain rows on the left (grouped by task, Account first in the
+   account group), the focused category's settings on a see-through panel beside them; one accent highlight glides from
    row to row; switches flip with OK, choices drill in (the settings slide out to the left, the choices come in
    from the right); the accent blobs drift behind (app.c, shared with Search); a key-hint bar at the bottom. */
 #include "screens/settings.h"
@@ -318,9 +318,9 @@ static void build(void) {
       snprintf(s->dynS[n], 64, "%s", ORDER[j]); s->dyn[n].v = s->dynS[n]; s->dyn[n].lb = i18n_lang_name(ORDER[j]); n++; }
     s->opts = s->dyn; s->nopts = n; }
   lang_opts(); int nk = keys_opts(), na = addon_opts(), nip = iptv_rows();
-  set_act(&acctS[0], "__logout", "Log out", ""); /* (who it is: the card above it) */
+  { int in = sb_signed_in(); set_act(&acctS[0], "__logout", in ? "Log out" : "Sign in", in ? "Sign this TV out of your Stremio account" : "Sync your library and addons"); acctS[0].danger = in; } /* (who it is: the card above it) */
   int nab = about_opts();
-  /* grouped by task: what you watch, what the screens look like, account and system; Log out on its own, last */
+  /* grouped by task: what you watch, what the screens look like, account and system; Account first there */
   Cat c[NCAT] = {
     { "General", "Playback", "set_play", "Best stream, next episode, torrents", NULL, playS, 6, 0 }, /* (the counts: play_layout) */
     { "General", "Live TV", "set_net", "IPTV playlists: M3U links and Xtream logins", NULL, iptvS, nip, 0 },
@@ -328,14 +328,13 @@ static void build(void) {
     { "General", "Player Studio", "ps_picture", "", "pdemo", NULL, 0, 0, 1 }, /* (the tab itself opens it; its page, the studio playing) */
     { "General", "Audio and subtitles", "set_aud", "Audio and subtitle languages, DTS, interface sounds", NULL, audS, 6, 0 }, /* (how subtitles look: Player Studio) */
     { "General", "Appearance", "set_look", "Accent colour, screensaver, clock, trailers", "look", lookS, 6, 0 }, /* (only where Home cannot be customised whole: Home Studio holds all of it) */
+    { "Account and system", "Account", "set_acct", "Your Stremio account", "acct", acctS, 1, 0 },
     { "Account and system", "Profiles", "wn_people", "", NULL, profS, prof_opts(), 0 },
     { "Account and system", "Addons", "set_addon", "", NULL, addonS, na, 0 },
     { "Account and system", "Trakt", "set_trakt", "Track what you watch", "trakt", traktS, 1, 0 },
     { "Account and system", "Keys", "set_keys", "Titles in your language, ratings and reviews", "keys", keyS, nk, 0 },
-    { "Account and system", "About", "info", "Version, logs and diagnostics", "about", supS, nab, 0 },
-    { "", "Log out", "set_out", "", "acct", acctS, 0, 1 } }; /* (no row of its own: the category itself is the button, the page shows who is signed in) */
+    { "Account and system", "About", "info", "Version, logs and diagnostics", "about", supS, nab, 0 } }; /* (Account's page shows who is signed in, with Log out as its row) */
   int fullHome = home_edit_available() && !home_rows_only(); /* (Home Studio holds every Appearance setting: no Appearance page) */
-  for (int i = 0; i < NCAT; i++) if (c[i].lb && c[i].opts == acctS) c[i].lb = sb_signed_in() ? "Log out" : "Sign in"; /* (its tile says what OK does) */
   ncat = 0; for (int i = 0; i < NCAT; i++) if (c[i].lb && (c[i].opts != keyS || nk) && (c[i].go != 2 || home_edit_available()) && (c[i].opts != lookS || !fullHome)) cats[ncat++] = c[i];
   play_layout(); S.dirty = 1;
   best_caps_probe(caps_known, NULL); /* (the Dolby Vision row, once the TV has said) */
@@ -609,7 +608,7 @@ static int key(int k) {
       if (!strcmp(op->k, "__homeEdit")) { resumeAt.on = 1; resumeAt.cat = S.cat; resumeAt.idx = S.idx; homeedit_open_home(); return 1; }
       if (!strcmp(op->k, "__traktUnlink")) { scrobble_unlink(); board_invalidate(); trakt_relayout(); toast(T("Trakt is disconnected"), 2000, NULL); return 1; }
       if (!strcmp(op->k, "__sync")) sync_now(); else if (!strcmp(op->k, "__logs")) logcard_show(); else if (!strcmp(op->k, "__guide")) welcome_show_guide();
-      else if (!strcmp(op->k, "__upd")) update_install(); else if (!strcmp(op->k, "__check")) { if (update_state() != UPD_CHECKING) toast(T("Checking for updates…"), 1500, NULL); update_check(1); } else if (!strcmp(op->k, "__logout")) logout(); return 1; } /* (only Log out signs out: a row with no action of its own does nothing) */
+      else if (!strcmp(op->k, "__upd")) update_install(); else if (!strcmp(op->k, "__check")) { if (update_state() != UPD_CHECKING) toast(T("Checking for updates…"), 1500, NULL); update_check(1); } else if (!strcmp(op->k, "__logout")) { if (sb_signed_in()) logout(); else app_go(SCR_LOGIN, NULL, 1); } return 1; } /* (only Log out signs out: a row with no action of its own does nothing) */
     if (is_switch(op)) { set_val(op, !strcmp(cur_val(op), "true") ? "false" : "true", 0); return 1; } /* a switch: OK flips it */
     open_pick(); return 1; }
   return 1;

@@ -101,6 +101,9 @@ need_no_text app/src/screens/settings.c "draw_support(" "no support codes in Set
 need_no_text app/src/screens/settings.c "support_draw_side(" "no support codes in Settings > About"
 need_text app/assets/whatsnew.json '"title": "Best stream first"' "What's new page lists the fork's updates"
 need_text app/assets/whatsnew.json '"title": "Your own IPTV"' "What's new page lists the fork's updates"
+need_text app/assets/whatsnew.json '"title": "Log out in Settings"' "What's new says Log out is under Settings > Account"
+need_text app/src/screens/settings.c '"Account and system", "Account"' "Settings lists Account in the second group"
+need_text app/src/screens/settings.c 'set_act(&acctS[0], "__logout"' "Account's page has the Log out row"
 need_text app/assets/whatsnew.json '"title": "TV guide"' "What's new page lists the fork's updates"
 need_text app/src/platform/androidtv/plat_atv.c "char caps[640]" "TV probe payload size"
 
