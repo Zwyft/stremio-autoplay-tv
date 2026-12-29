@@ -140,13 +140,14 @@ static void file_cc(const char *file, char *out, size_t cap) {
   while (isalpha((unsigned char)*t) && o + 1 < cap) out[o++] = *t++;
   out[o] = 0;
 }
-/* the 2-3 letters after a channel guide id's last dot: "BBCOne.uk" -> "UK"; "" when it has none */
+/* the 2-3 letters after a channel guide id's last dot: "BBCOne.uk" -> "UK", "Cheddar.us2" -> "US" (a number
+   after the letters, as epgshare's US2/CA2 files write it, is left out); "" when it has none */
 static void id_cc(const char *id, char *out, size_t cap) {
   out[0] = 0; char t[IPTV_EPID]; size_t n = strcspn(id, "@"); if (n >= sizeof t) return; memcpy(t, id, n); t[n] = 0;
-  char *dot = strrchr(t, '.'); if (!dot || dot == t) return; const char *u = dot + 1; size_t ul = strlen(u);
-  if (ul < 2 || ul > 3 || ul + 1 > cap) return;
-  for (const char *p = u; *p; p++) if (!isalpha((unsigned char)*p)) return;
-  for (size_t i = 0; i <= ul; i++) out[i] = (char)toupper((unsigned char)u[i]);
+  char *dot = strrchr(t, '.'); if (!dot || dot == t) return; const char *u = dot + 1; size_t nl = 0;
+  while (nl < 3 && isalpha((unsigned char)u[nl])) nl++;
+  if (nl < 2 || (u[nl] && !(isdigit((unsigned char)u[nl]) && !u[nl + 1])) || nl + 1 > cap) return;
+  for (size_t i = 0; i < nl; i++) out[i] = (char)toupper((unsigned char)u[i]); out[nl] = 0;
 }
 /* Free-TV's header names 101 epgshare links; epgshare's ALL_SOURCES1 is the whole world in one file (200 MB and
    more, far over the guide's size cap) and the country guides are a few MB each. So: take the country guides of
