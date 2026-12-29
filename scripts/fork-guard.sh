@@ -73,6 +73,7 @@ need_text app/src/screens/settings.c "Picks the best stream for this TV and star
 need_text app/src/screens/player.c 'store_get("subsLang", "")' "subtitles off by default in the player"
 need_text app/src/screens/player.c "sb_logo_of(it" "live TV art in the player loading art"
 need_text app/src/screens/welcome.c "no first-run tour" "no first-run tour"
+need_text app/src/screens/supportcard.c "no support card popup" "no support card popup on Home"
 need_text app/src/platform/androidtv/plat_atv.c "char caps[640]" "TV probe payload size"
 
 need_text app/src/core/update.c "SB_UPD_REPO" "GitHub updater uses this fork's repository"

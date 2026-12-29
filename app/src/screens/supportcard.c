@@ -75,6 +75,7 @@ static void selftest(void) {
 void supportcard_tick(void) {
   selftest();
   if (C.open || C.shown) return;
+  if (!getenv("SB_SUPPORTCARD")) return; /* (no support card popup in this build: it never shows on Home by itself; the development switch SB_SUPPORTCARD still shows it, as tests/supcard does) */
   int due = supc_due(supc_store()) || (C.forceAt > 0 && app_now() >= C.forceAt);
   if (!due || !app_splash_done || SCR != SCR_HOME || app_overlay || welcome_is_open() || player_open() || app_idle() < 1.5f) return; /* (Home, still a moment, nothing else up) */
   if (!welcome_support_url()[0] && !welcome_github_url()[0]) return; /* (no codes in this build: nothing to show) */
