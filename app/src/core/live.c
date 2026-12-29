@@ -1,4 +1,5 @@
 #include "core/live.h"
+#include "core/iptv.h"
 #include "core/app.h"
 #include "core/i18n.h"
 #include "core/json.h"
@@ -20,7 +21,7 @@
 int live_type(const char *type) { return type && (!strcmp(type, "tv") || !strcmp(type, "channel")); }
 
 /* ---- the channels: every live catalog's list ---- */
-#define MAXCAT 64
+#define MAXCAT 160
 /* a channel kept small (thousands of them: a full card's fields would be megabytes), made into a card when it is used */
 static struct { CatalogDef def; LiveCh *ch; int n, cap, skip; } cats[MAXCAT]; /* skip: where the next page starts */ static int ncat; static unsigned catGen; static double catAt = -1e9;
 static double now_s(void) { return SDL_GetTicks() / 1000.0; }
@@ -29,8 +30,8 @@ static void ch_of(const Item *it, LiveCh *c) { snprintf(c->id, sizeof c->id, "%s
   snprintf(c->logo, sizeof c->logo, "%s", it->logo); snprintf(c->poster, sizeof c->poster, "%s", it->poster[0] ? it->poster : it->background); }
 void live_item(const LiveCh *c, Item *it) { memset(it, 0, sizeof *it); snprintf(it->id, sizeof it->id, "%s", c->id); snprintf(it->type, sizeof it->type, "%s", c->type[0] ? c->type : "tv"); snprintf(it->name, sizeof it->name, "%s", c->name);
   snprintf(it->logo, sizeof it->logo, "%s", c->logo); snprintf(it->poster, sizeof it->poster, "%s", c->poster); snprintf(it->background, sizeof it->background, "%s", c->poster); }
-static void *ctok(int k) { return (void *)(uintptr_t)(((uintptr_t)(catGen & 0x3ffffff) << 6) | (uintptr_t)k); }
-static int cok(void *ud, int *k) { uintptr_t t = (uintptr_t)ud; *k = (int)(t & 63); return (unsigned)(t >> 6) == (catGen & 0x3ffffff) && *k < ncat; }
+static void *ctok(int k) { return (void *)(uintptr_t)(((uintptr_t)(catGen & 0xffffff) << 8) | (uintptr_t)(k & 255)); }
+static int cok(void *ud, int *k) { uintptr_t t = (uintptr_t)ud; *k = (int)(t & 255); return (unsigned)(t >> 8) == (catGen & 0xffffff) && *k < ncat; }
 static unsigned logoGen = 1, logoDone; /* bumped whenever the channels change: the shared logos scanned again (live_logo_shared) */
 static int cat_add(int i, const ItemList *l) { /* the answer's channels, each once; how many were new */
   int add = 0; if (cats[i].n + l->n > cats[i].cap) { int nc = cats[i].n + l->n + 64; if (nc > MAXCH) nc = MAXCH; LiveCh *g = realloc(cats[i].ch, sizeof(LiveCh) * (size_t)nc); if (!g) return 0; cats[i].ch = g; cats[i].cap = nc; }
@@ -57,12 +58,21 @@ static void on_cat(ItemList *l, int cached, void *ud) {
 }
 void live_refresh(int force) {
   static CatalogDef all[128]; static unsigned lastSig; int n = sb_home_defs(all, 128), k = 0;
-  unsigned sig = 2166136261u; for (int i = 0; i < n; i++) if (live_type(all[i].type)) for (const char *p = all[i].url; *p; p++) sig = (sig ^ (unsigned char)*p) * 16777619u; /* (the live catalogs the addons offer now) */
+  unsigned sig = 2166136261u; for (int i = 0; i < n; i++) if (live_type(all[i].type)) for (const char *p = all[i].url; *p; p++) sig = (sig ^ (unsigned char)*p) * 16777619u; /* (the live catalogs the addons offer now) */ sig = (sig ^ iptv_gen()) * 16777619u; /* (and the IPTV playlist: its channels changed) */
   if (!force && now_s() - catAt < 600 && sig == lastSig) return; /* (asked again every 10 minutes, or at once when the addons changed: one turned off or removed takes its channels with it) */
   lastSig = sig; catAt = now_s(); catGen++; logoGen++;
   for (int i = 0; i < n && k < MAXCAT; i++) if (live_type(all[i].type)) {
     if (k >= ncat || strcmp(cats[k].def.url, all[i].url)) cats[k].n = 0;
-    cats[k].def = all[i]; if (ncat < k + 1) ncat = k + 1; /* (a cached answer comes back at once, inside the call) */ sb_catalog_url(all[i].url, all[i].type, 500, on_cat, ctok(k)); k++; }
+    cats[k].def = all[i]; if (ncat < k + 1) ncat = k + 1; /* (a cached answer comes back at once, inside the call) */ sb_catalog_url(all[i].url, all[i].type, 500, on_cat, ctok(k)); k++;   }
+  /* the IPTV playlist (M3U or Xtream login): its groups as live catalogs, their channels copied in */
+  for (int g = 0; g < iptv_groups() && k < MAXCAT; g++) {
+    char gtitle[96]; LiveCh *gch = NULL; int gn = iptv_group(g, gtitle, sizeof gtitle, &gch);
+    if (gn <= 0) { free(gch); continue; }
+    if (k >= ncat) { memset(&cats[k], 0, sizeof cats[k]); ncat = k + 1; }
+    free(cats[k].ch); memset(&cats[k].def, 0, sizeof cats[k].def);
+    snprintf(cats[k].def.title, sizeof cats[k].def.title, "%s", gtitle);
+    cats[k].ch = gch; cats[k].n = cats[k].cap = gn; cats[k].skip = 0; k++;
+  }
   for (int i = k; i < ncat; i++) { free(cats[i].ch); memset(&cats[i], 0, sizeof cats[i]); }
   ncat = k;
 }
@@ -327,6 +337,15 @@ static void failed(const char *id, const char *code, int back) { { char r[96]; p
   if (live_fail_hook) live_fail_hook(id, code, back); }
 static int remote(void) { return live_remote_on && live_remote_on(); }
 static void art_up(const Item *it) { if (remote()) return; /* (casting: it plays on the TV, nothing opens here) */ player_prepare(it->type, it->id, it->id, NULL); player_title_hint(it); player_status(T("Tuning in…")); L.art = 1; }
+/* a channel's streams: the addons' for an addon channel, the playlist's own addresses for an IPTV channel */
+static void ask_streams(const char *type, const char *id, StreamPartCb part, StreamDoneCb done, void *ud) {
+  if (iptv_id(id)) {
+    Stream st[2]; int n = iptv_streams(id, st, 2);
+    if (n > 0) { StreamGroup g; memset(&g, 0, sizeof g); g.items = malloc(sizeof(Stream) * (size_t)n); if (g.items) { memcpy(g.items, st, sizeof(Stream) * (size_t)n); g.n = n; snprintf(g.name, sizeof g.name, "%s", st[0].name); part(&g, 0, ud); } else n = 0; }
+    done(n, ud); return;
+  }
+  sb_streams(type, id, part, done, ud);
+}
 void live_start(const Item *it, const Item *from, int nfrom, int zap) {
   if (!it || !it->id[0]) return;
   if (!strcmp(it->id, LIVE_ALL_ID)) return; /* (the caller opens the page) */
@@ -356,7 +375,7 @@ void live_start(const Item *it, const Item *from, int nfrom, int zap) {
   cardIt = *it; card.it = &cardIt; card.on = 1; card.tuning = 1; card.failed = 0; card.backHint = 0; card.at = now_s();
   if (!zap) art_up(it);
   fprintf(stderr, "[live] tuning in to a channel (%s)\n", zap ? "switching" : "from a card");
-  sb_streams(it->type, it->id, on_part, on_done, (void *)(uintptr_t)tok);
+  ask_streams(it->type, it->id, on_part, on_done, (void *)(uintptr_t)tok);
 }
 static void probe_tick(void);
 /* each live list asked once a launch even inside the addon's cacheMaxAge (a server that went away no longer leaves
@@ -365,7 +384,7 @@ static void recheck_tick(void) { static double t0, lastAt; static int next; doub
   if (now - t0 < 15 || now - lastAt < 2 || next >= ncat) return;
   { extern int hub_on(void); extern float app_idle(void); if (player_open() || hub_on() || app_idle() < 3) return; } /* (only when nothing moves: a list's items are 100-450 ms of work on a TV, never under the grid, a preview or a film) */
   lastAt = now; if (cats[next].def.url[0]) sb_catalog_recheck(cats[next].def.url, cats[next].def.type, 500, on_cat, ctok(next)); next++; }
-void live_tick(void) { recheck_tick();
+void live_tick(void) { iptv_tick(); recheck_tick();
   { static int lg = -1; static double at; if (lg < 0) lg = getenv("SB_LIVELOG") != NULL; if (lg && now_s() - at > 2) { at = now_s(); pthread_mutex_lock(&L.mu); fprintf(stderr, "[livelog] search: asked %d peek %d streams %d next %d found %d busy %d done %d tok %u | preview %d\n", L.asked, L.peek, L.ns, L.next, L.found, L.busy, L.done, L.tok, PK.st); pthread_mutex_unlock(&L.mu); } } /* (development) */
   probe_tick(); switch_tick();
   if (waitPic) { if (player_live() || !player_open() || now_s() - waitAt > 15) { waitPic = 0; card.tuning = 0; card.at = now_s(); } } /* the picture runs: tuned */
@@ -415,7 +434,7 @@ void live_peek(const Item *it) {
   pthread_mutex_lock(&L.mu); L.tok++; L.ns = L.next = L.found = 0; unsigned tok = L.tok; pthread_mutex_unlock(&L.mu);
   L.it = *it; L.zap = 1; L.peek = 1; L.t0 = now_s(); L.asked = 1; L.done = 0;
   fprintf(stderr, "[live] preview: looking for a stream\n");
-  sb_streams(it->type, it->id, on_part, on_done, (void *)(uintptr_t)tok);
+  ask_streams(it->type, it->id, on_part, on_done, (void *)(uintptr_t)tok);
 }
 /* the preview's stream loaded and showed no picture: its channel's next stream that sends one (three at most); 0 when
    there is none left (the preview then says so) */
@@ -467,7 +486,7 @@ static void probe_tick(void) {
   for (int i = 0; i < npv; i++) { if (live_reach(PV[i].id)) continue; if (!strcmp(PK.id, PV[i].id) || (L.asked && !strcmp(L.it.id, PV[i].id))) continue; /* (being tried already) */
     pthread_mutex_lock(&PR.mu); PR.tok++; PR.ns = PR.next = PR.found = 0; PR.done = 0; unsigned tok = PR.tok; pthread_mutex_unlock(&PR.mu);
     snprintf(PR.id, sizeof PR.id, "%s", PV[i].id); PR.t0 = now_s(); PR.on = 1;
-    sb_streams(PV[i].type, PV[i].id, pr_part, pr_done, (void *)(uintptr_t)tok); break; }
+    ask_streams(PV[i].type, PV[i].id, pr_part, pr_done, (void *)(uintptr_t)tok); break; }
   npv = 0; /* (asked again each frame by whoever shows them) */
 }
 
@@ -494,7 +513,7 @@ int live_failover(const char *id, const char *url) {
   L.it = it; L.zap = 1; L.peek = 0; L.art = 0; L.fo = 1; L.t0 = now_s(); L.asked = 1; L.done = 0; waitPic = 0;
   cardIt = it; card.it = &cardIt; card.on = 1; card.tuning = 1; card.failed = 0; card.at = now_s();
   fprintf(stderr, "[live] the stream failed in the player: its streams asked for again, that one passed over\n");
-  sb_streams(it.type, it.id, on_part, on_done, (void *)(uintptr_t)tok); return 1;
+  ask_streams(it.type, it.id, on_part, on_done, (void *)(uintptr_t)tok); return 1;
 }
 /* the channel's stream shows a picture in the player: kept as its found stream (a preview or OK opens it at once for 3
    minutes), and no longer passed over */

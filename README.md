@@ -64,6 +64,7 @@ chip and internet line, then starts the best one.</p>
 | **Opens on Home** — No login, tour or sign-in screen. Stremio account sync is optional. | **Subtitles off by default** — Turn on any soft or embedded track from the player menu. |
 | **Live TV art** — Live channels show their own match cards, crests and logos, not the addon's shared badge. | **Self-updates** — Checks the SHA-256 and installs the GitHub release over itself. Your data stays. |
 | **Small, English-only** — No translation packs, about 6 MB saved. | **Origin stays** — Catalogs, Library, Continue Watching and the player controls are Stremio Origin's own. |
+| **Your own IPTV** — Add an M3U playlist link or an Xtream Codes login from your phone (**Settings › Live TV › IPTV playlist**). Its channels join the Live TV row, All channels, groups, favorites and channel zapping, in the same look as the rest of the app. | **Stays on your TV** — The playlist is kept on the TV only. Remove it in **Settings › Live TV** at any time. |
 
 ## How it picks a stream
 
@@ -101,7 +102,8 @@ TV probe, code paths and test results: [DEVELOPMENT.md](DEVELOPMENT.md).
 
 - **Optional:** Stremio sign-in (Settings › Sign in) syncs library and addons. Real-Debrid or another debrid inside Torrentio gives direct links. Trakt is under Settings › Trakt.
 - **Torrents need peers** and an ISP that allows BitTorrent.
-- **Current source version:** `1.2.4-autoplay` (versionCode 10205).
+- **IPTV needs a playlist:** an M3U/M3U8 link or an Xtream Codes server, username and password from your provider. Channels play from the provider's own servers; a dead channel says it is not broadcasting right now.
+- **Current source version:** `1.2.5-autoplay` (versionCode 10206).
 
 ## Build from source
 
