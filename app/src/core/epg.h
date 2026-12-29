@@ -3,7 +3,10 @@
      the viewer typed on the phone page (it wins), or <server>/xmltv.php?username=..&password=.. for Xtream.
    - Loading (on a thread of its own, started by the main thread from epg_tick): each link is fetched, gunzipped
      when it is a .gz body, and streamed through a small XMLTV reader: only <programme> elements whose channel is
-     one of our channels' tvg-id / epg_channel_id are kept (start, stop, title), sorted by start time.
+     one of our channels' tvg-id / epg_channel_id are kept (start, stop, title), sorted by start time. A guide
+     channel id is taken as it is first; when no playlist id is equal to it, loose forms are tried too (lower
+     case, letters and digits only, no trailing country part and no trailing HD/SD mark), so Free-TV's
+     "BBCOne.uk" finds epgshare's "BBC.One.HD.uk".
    - The guide lives in memory only: programmes from 6 hours ago to 5 days ahead, up to 300 per channel and
      80000 in all. epg_reset (playlist changed or removed) drops it. */
 #ifndef SB_EPG_H

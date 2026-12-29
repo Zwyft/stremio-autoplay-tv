@@ -52,17 +52,44 @@ static EChan *edata_get(EData *d, const char *id) {
 }
 
 /* ---- the channel ids we want (a hash set of the playlist's ids) --------------------------------- */
-typedef struct { char (*ids)[EPG_IDMAX]; int *ht; int htcap; } WSet;
+/* A guide channel id is first taken as it is. If it is not equal to a playlist id, ids are also compared in
+   a loose form: lower case, letters and digits only, with a trailing country part (".uk") and a trailing
+   HD/SD mark ("HD", "FHD", "UHD", "SD", "4K") left out, so Free-TV's "BBCOne.uk" finds epgshare's
+   "BBC.One.HD.uk" and "Channel5.uk" finds "Channel.5.HD.uk". */
+static void id_key(const char *s, char *out, size_t cap, int loose) {
+  char b[EPG_IDMAX]; size_t n = strcspn(s, "@"); if (n >= sizeof b) n = sizeof b - 1; memcpy(b, s, n); b[n] = 0;
+  if (loose) { char *dot = strrchr(b, '.'); if (dot && dot != b) { const char *u = dot + 1; size_t ul = strlen(u); int alpha = ul >= 2 && ul <= 3;
+    for (const char *p = u; *p && alpha; p++) if (!isalpha((unsigned char)*p)) alpha = 0; if (alpha) *dot = 0; } }
+  size_t o = 0; for (const char *p = b; *p && o + 1 < cap; p++) if (isalnum((unsigned char)*p)) out[o++] = (char)tolower((unsigned char)*p);
+  out[o] = 0;
+  if (loose) { static const char *mk[] = { "fhd", "uhd", "hd", "sd", "4k" }; for (int i = 0; i < 5; i++) { size_t ml = strlen(mk[i]);
+    if (o >= ml + 3 && !strcmp(out + o - ml, mk[i])) { o -= ml; out[o] = 0; break; } } }
+}
+typedef struct { char (*ids)[EPG_IDMAX]; int *ht, *hn, *hc; int htcap; } WSet; /* hashes of: the id, its loose forms (without country, without HD mark) */
+static void wset_free(WSet *w) { free(w->ht); free(w->hn); free(w->hc); memset(w, 0, sizeof *w); }
 static int wset_init(WSet *w, char (*ids)[EPG_IDMAX], int n) {
   memset(w, 0, sizeof *w); int cap = 16; while (cap < n * 2) cap *= 2;
-  w->ht = calloc((size_t)cap, sizeof(int)); if (!w->ht) return 0; w->ids = ids; w->htcap = cap;
+  w->ht = calloc((size_t)cap, sizeof(int)); w->hn = calloc((size_t)cap, sizeof(int)); w->hc = calloc((size_t)cap, sizeof(int));
+  if (!w->ht || !w->hn || !w->hc) { wset_free(w); return 0; }
+  w->ids = ids; w->htcap = cap;
   for (int i = 0; i < n; i++) { if (!ids[i][0]) continue; int s = (int)(fnv(ids[i]) & (unsigned)(cap - 1));
     while (w->ht[s]) { if (!strcmp(ids[w->ht[s] - 1], ids[i])) { s = -1; break; } s = (s + 1) & (cap - 1); }
-    if (s >= 0) w->ht[s] = i + 1; }
+    if (s >= 0) w->ht[s] = i + 1;
+    for (int l = 0; l < 2; l++) { char k[EPG_IDMAX]; id_key(ids[i], k, sizeof k, l); if (!k[0]) continue; int *t = l ? w->hc : w->hn;
+      int q = (int)(fnv(k) & (unsigned)(cap - 1)); int dup = 0;
+      while (t[q]) { char k2[EPG_IDMAX]; id_key(w->ids[t[q] - 1], k2, sizeof k2, l); if (!strcmp(k, k2)) { dup = 1; break; } q = (q + 1) & (cap - 1); }
+      if (!dup) t[q] = i + 1; } }
   return 1;
 }
-static int wset_has(const WSet *w, const char *id) {
-  int s = (int)(fnv(id) & (unsigned)(w->htcap - 1)); while (w->ht[s]) { if (!strcmp(w->ids[w->ht[s] - 1], id)) return 1; s = (s + 1) & (w->htcap - 1); } return 0;
+/* the playlist's own id that this guide channel id belongs to (NULL when none) */
+static const char *wset_find(WSet *w, const char *id) {
+  int s = (int)(fnv(id) & (unsigned)(w->htcap - 1));
+  while (w->ht[s]) { if (!strcmp(w->ids[w->ht[s] - 1], id)) return w->ids[w->ht[s] - 1]; s = (s + 1) & (w->htcap - 1); }
+  for (int l = 0; l < 2; l++) { char k[EPG_IDMAX]; id_key(id, k, sizeof k, l);
+    if (!k[0] || (l && strlen(k) < 3)) continue; /* (very short loose keys would pair up channels that are not the same) */
+    int *t = l ? w->hc : w->hn; s = (int)(fnv(k) & (unsigned)(w->htcap - 1));
+    while (t[s]) { int ix = t[s] - 1; char k2[EPG_IDMAX]; id_key(w->ids[ix], k2, sizeof k2, l); if (!strcmp(k, k2)) return w->ids[ix]; s = (s + 1) & (w->htcap - 1); } }
+  return NULL;
 }
 
 /* ---- small XMLTV reader --------------------------------------------------------------------------- */
@@ -143,7 +170,8 @@ typedef struct { EData *d; WSet w; long long now; int total; char *buf; size_t l
 static void p_prog(Parse *P, const char *el, size_t len) {
   const char *gt = memchr(el, '>', len); if (!gt) return;
   char ch[EPG_IDMAX], ts[40], te[40];
-  if (!p_attr(el + 10, gt, "channel", ch, sizeof ch) || !wset_has(&P->w, ch)) return;
+  if (!p_attr(el + 10, gt, "channel", ch, sizeof ch)) return;
+  const char *wid = wset_find(&P->w, ch); if (!wid) return; /* (kept under the playlist's own id) */
   if (!p_attr(el + 10, gt, "start", ts, sizeof ts) || !p_attr(el + 10, gt, "stop", te, sizeof te)) return;
   long long s = t_parse(ts), e = t_parse(te); if (s < 0 || e <= s) return;
   if (e <= P->now - EPG_PAST || s >= P->now + EPG_FUTURE) return;
@@ -154,7 +182,7 @@ static void p_prog(Parse *P, const char *el, size_t len) {
   if (tp) { const char *t1 = memchr(tp, '>', (size_t)(end - tp));
     if (t1) { const char *t2 = find_sub(t1 + 1, (size_t)(end - (t1 + 1)), "</title>"); if (t2) xml_text(title, sizeof title, t1 + 1, (size_t)(t2 - (t1 + 1))); } }
   if (!title[0]) return;
-  EChan *c = edata_get(P->d, ch); if (!c || c->n >= EPG_CHCAP) return;
+  EChan *c = edata_get(P->d, wid); if (!c || c->n >= EPG_CHCAP) return;
   if (c->n >= c->cap) { int nc = c->cap ? c->cap * 2 : 16; if (nc > EPG_CHCAP) nc = EPG_CHCAP; EpgProg *v = realloc(c->p, sizeof(EpgProg) * (size_t)nc); if (!v) return; c->p = v; c->cap = nc; }
   EpgProg *g = &c->p[c->n++]; g->s = s; g->e = e; snprintf(g->title, sizeof g->title, "%s", title); P->total++;
 }
@@ -221,7 +249,7 @@ static void *epg_main(void *arg) {
       c->p[w++] = c->p[k]; } c->n = w; nch++; nprog += w; }
   st = nprog > 0 ? 2 : 3;
 out:
-  free(P.buf); free(P.w.ht); free(j->ids); free(j);
+  free(P.buf); wset_free(&P.w); free(j->ids); free(j);
   pthread_mutex_lock(&mu);
   if (my == tok) { if (st == 2 && d) { edata = d; d = NULL; } state = st; gen++; }
   pthread_mutex_unlock(&mu);

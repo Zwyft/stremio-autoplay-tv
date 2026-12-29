@@ -94,25 +94,88 @@ static void json_id(const cJSON *v, char *out, size_t cap) {
   if (cJSON_IsBool(v)) snprintf(out, cap, "%d", cJSON_IsTrue(v) ? 1 : 0);
 }
 
-/* the playlist's own guide links: the M3U header's x-tvg-url (or url-tvg), one or more comma-separated links */
-static void add_epg_url(IData *d, const char *u, size_t n) {
-  if (d->nepg >= EPG_MAXURL || n == 0) return;
+/* the playlist's own guide links: the M3U header's x-tvg-url (or url-tvg), one or more comma-separated links.
+   A header can name a hundred links (Free-TV names 101), so they are first kept as candidates and then chosen
+   (select_epg): the country guides of the playlist's own channels, not the giant ALL_SOURCES file. */
+#define EPG_CANDMAX 256     /* header links read */
+#define EPG_CANDLEN 384     /* a header link kept (longer ones are left out) */
+typedef struct { char (*u)[EPG_CANDLEN]; int n, cap; } Cands;
+static void cand_push(Cands *c, const char *u, size_t n) {
+  if (c->n >= EPG_CANDMAX) return;
   while (n && (*u == ' ' || *u == '\t')) { u++; n--; }
   while (n && (u[n - 1] == ' ' || u[n - 1] == '\t' || u[n - 1] == '\r')) n--;
-  if (n == 0 || n >= EPG_URLMAX) return;
-  char t[EPG_URLMAX]; memcpy(t, u, n); t[n] = 0;
+  if (n == 0 || n >= EPG_CANDLEN) return;
+  char t[EPG_CANDLEN]; memcpy(t, u, n); t[n] = 0;
   if (strncasecmp(t, "http://", 7) && strncasecmp(t, "https://", 8)) return;
-  for (const char *c = t; *c; c++) if ((unsigned char)*c <= 0x20 || (unsigned char)*c == 0x7f || *c == '"') return;
-  snprintf(d->epg[d->nepg], EPG_URLMAX, "%s", t); d->nepg++;
+  for (const char *p = t; *p; p++) if ((unsigned char)*p <= 0x20 || (unsigned char)*p == 0x7f || *p == '"') return;
+  for (int i = 0; i < c->n; i++) if (!strcmp(c->u[i], t)) return;
+  if (c->n >= c->cap) { int nc = c->cap ? c->cap * 2 : 16; if (nc > EPG_CANDMAX) nc = EPG_CANDMAX;
+    char (*v)[EPG_CANDLEN] = realloc(c->u, sizeof *v * (size_t)nc); if (!v) return; c->u = v; c->cap = nc; }
+  snprintf(c->u[c->n], EPG_CANDLEN, "%s", t); c->n++;
 }
-static void header_epg(const char *line, IData *d) {
+static void header_epg(const char *line, Cands *c) {
   static const char *keys[] = { "x-tvg-url=", "url-tvg=", "tvg-url=" };
   for (int k = 0; k < 3; k++) { size_t kl = strlen(keys[k]);
     for (const char *p = line; (p = strstr(p, keys[k])); p += kl) {
       if (p != line && p[-1] != ' ' && p[-1] != '\t') continue;
       const char *v = p + kl; if (*v != '"' && *v != '\'') continue; char q = *v++; const char *e = strchr(v, q); if (!e) break;
-      for (const char *s = v; s < e; ) { const char *c = memchr(s, ',', (size_t)(e - s)), *ce = c ? c : e; add_epg_url(d, s, (size_t)(ce - s)); if (!c) break; s = c + 1; }
+      for (const char *s = v; s < e; ) { const char *cm = memchr(s, ',', (size_t)(e - s)), *ce = cm ? cm : e; cand_push(c, s, (size_t)(ce - s)); if (!cm) break; s = cm + 1; }
       return; } }
+}
+static void add_epg_url(IData *d, const char *u, size_t n) {
+  if (d->nepg >= EPG_MAXURL || n == 0) return;
+  if (n >= EPG_URLMAX) return;
+  for (int i = 0; i < d->nepg; i++) if (!strncmp(d->epg[i], u, n) && !d->epg[i][n]) return;
+  memcpy(d->epg[d->nepg], u, n); d->epg[d->nepg][n] = 0; d->nepg++;
+}
+/* a link's file name, upper case, without its query: ".../epg_ripper_UK1.xml.gz?x" -> "EPG_RIPPER_UK1.XML.GZ" */
+static void url_file(const char *u, char *out, size_t cap) {
+  const char *b = strrchr(u, '/'); b = b ? b + 1 : u; size_t o = 0;
+  for (; *b && *b != '?' && *b != '#' && o + 1 < cap; b++) out[o++] = (char)toupper((unsigned char)*b);
+  out[o] = 0;
+}
+/* the letters at the front of a guide file's name: "epg_ripper_UK1.xml.gz" -> "UK", "epg_ripper_US_LOCALS2..." -> "US" */
+static void file_cc(const char *file, char *out, size_t cap) {
+  const char *t = file; if (!strncmp(t, "EPG_RIPPER_", 11)) t += 11; size_t o = 0;
+  while (isalpha((unsigned char)*t) && o + 1 < cap) out[o++] = *t++;
+  out[o] = 0;
+}
+/* the 2-3 letters after a channel guide id's last dot: "BBCOne.uk" -> "UK"; "" when it has none */
+static void id_cc(const char *id, char *out, size_t cap) {
+  out[0] = 0; char t[IPTV_EPID]; size_t n = strcspn(id, "@"); if (n >= sizeof t) return; memcpy(t, id, n); t[n] = 0;
+  char *dot = strrchr(t, '.'); if (!dot || dot == t) return; const char *u = dot + 1; size_t ul = strlen(u);
+  if (ul < 2 || ul > 3 || ul + 1 > cap) return;
+  for (const char *p = u; *p; p++) if (!isalpha((unsigned char)*p)) return;
+  for (size_t i = 0; i <= ul; i++) out[i] = (char)toupper((unsigned char)u[i]);
+}
+/* Free-TV's header names 101 epgshare links; epgshare's ALL_SOURCES1 is the whole world in one file (200 MB and
+   more, far over the guide's size cap) and the country guides are a few MB each. So: take the country guides of
+   the playlist's own channels instead - a link whose file name starts with the country letters of the channels'
+   guide ids ("epg_ripper_UK1.xml.gz" -> channels ending in ".uk"), the countries with the most channels first,
+   up to EPG_MAXURL links. Guides named another way (one link, or names without a country) keep the header order. */
+static void select_epg(IData *d, const Cands *c) {
+  d->nepg = 0; if (!c || c->n <= 0) return;
+  struct { char cc[4]; int n; } cnt[64]; int nc = 0;
+  for (int g = 0; g < d->ng; g++) for (int k = 0; k < d->g[g].n; k++) {
+    char cc[4]; id_cc(d->g[g].ch[k].epid, cc, sizeof cc); if (!cc[0]) continue;
+    int i = 0; while (i < nc && strcmp(cnt[i].cc, cc)) i++;
+    if (i == nc) { if (nc >= 64) continue; snprintf(cnt[nc].cc, sizeof cnt[nc].cc, "%s", cc); cnt[nc++].n = 0; }
+    cnt[i].n++; }
+  int picked[EPG_MAXURL], np = 0; unsigned char used[EPG_CANDMAX]; memset(used, 0, sizeof used);
+  for (;;) {
+    int best = -1, bs = 0;
+    for (int i = 0; i < c->n; i++) { if (used[i]) continue; char f[96], fc[8]; url_file(c->u[i], f, sizeof f);
+      if (strstr(f, "ALL_SOURCES")) continue;
+      file_cc(f, fc, sizeof fc); int s = 0; for (int k = 0; k < nc; k++) if (!strcmp(cnt[k].cc, fc)) s = cnt[k].n;
+      if (s > bs) { bs = s; best = i; } }
+    if (best < 0 || np >= EPG_MAXURL) break; used[best] = 1; picked[np++] = best; }
+  if (np == 0) { /* no country guide in the header: the links in their own order, still never ALL_SOURCES */
+    for (int i = 0; i < c->n && np < EPG_MAXURL; i++) { char f[96]; url_file(c->u[i], f, sizeof f); if (strstr(f, "ALL_SOURCES")) continue; picked[np++] = i; } }
+  for (int i = 0; i < np; i++) add_epg_url(d, c->u[picked[i]], strlen(c->u[picked[i]]));
+  { char names[200] = ""; for (int i = 0; i < np; i++) { char f[96]; url_file(c->u[picked[i]], f, sizeof f); size_t nl = strlen(names), fl = strlen(f), room = sizeof names - nl - 1;
+      if (fl > room) fl = room; if (nl && room > 2) { memcpy(names + nl, ", ", 2); nl += 2; room -= 2; }
+      if (fl > room) fl = room; memcpy(names + nl, f, fl); names[nl + fl] = 0; }
+    fprintf(stderr, "[iptv] tv guide: %d of %d header link(s): %s\n", np, c->n, names); }
 }
 
 /* ---- building the list (on the fetch thread) ---------------------------------------------------- */
@@ -142,10 +205,11 @@ static int load_m3u(const FetchCfg *fc, IData *d, char *msg, size_t mcap) {
   int status = 0; char *buf = fetch_body(fc->url, 45000, &status, msg, mcap); if (!buf) return 0;
   char *p = buf; if ((unsigned char)p[0] == 0xef && (unsigned char)p[1] == 0xbb && (unsigned char)p[2] == 0xbf) p += 3;
   int custom = fc->epg[0] != 0; if (custom) add_epg_url(d, fc->epg, strlen(fc->epg)); /* the link typed on the phone wins over the header's */
+  Cands cand = {0};
   char grp[96] = "", logo[300] = "", name[96] = "", extgrp[96] = "", epid[IPTV_EPID] = ""; int haveInf = 0, lines = 0, sawM3u = 0;
   for (char *ln = p; ln && *ln; ) {
     char *nl = strchr(ln, '\n'); if (nl) *nl = 0; trim(ln); lines++;
-    if (!strncmp(ln, "#EXTM3U", 7)) { sawM3u = 1; if (!custom) header_epg(ln, d); }
+    if (!strncmp(ln, "#EXTM3U", 7)) { sawM3u = 1; if (!custom) header_epg(ln, &cand); }
     else if (!strncmp(ln, "#EXTINF", 7)) {
       char tvg[96]; grp[0] = logo[0] = name[0] = extgrp[0] = 0; tvg[0] = 0; epid[0] = 0;
       m3u_attr(ln, "group-title", grp, sizeof grp); m3u_attr(ln, "tvg-logo", logo, sizeof logo); m3u_attr(ln, "tvg-name", tvg, sizeof tvg); m3u_attr(ln, "tvg-id", epid, sizeof epid);
@@ -165,7 +229,8 @@ static int load_m3u(const FetchCfg *fc, IData *d, char *msg, size_t mcap) {
     }
     if (!nl) break; ln = nl + 1;
   }
-  free(buf);
+  if (!custom) select_epg(d, &cand); /* (the channels are known now: their country letters pick the guide links) */
+  free(cand.u); free(buf);
   if (!d->nch) { snprintf(msg, mcap, sawM3u || lines ? "No channels in the list" : "That address is not an M3U playlist"); return 0; }
   return 1;
 }

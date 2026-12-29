@@ -60,6 +60,9 @@ need_text app/src/core/httpd.c '"epg"' "EPG: optional guide link on the phone pa
 need_text app/src/screens/livehub.c 'T("TV Guide")' "EPG: the guide screen in All channels"
 need_text app/src/screens/livehub.c "K_BLUE" "EPG: the blue key opens the guide"
 need_text app/src/screens/livehub.c 'T("NOW")' "EPG: now and next under the channel"
+need_text app/src/core/iptv.c "ALL_SOURCES" "EPG: the giant ALL_SOURCES guide is left out"
+need_text app/src/core/iptv.c "select_epg" "EPG: country guide links chosen for the playlist"
+need_text app/src/core/epg.c "id_key" "EPG: loose guide id match (Free-TV / epgshare)"
 
 need_text app/src/main.c "always Home" "app starts on Home, no login"
 need_text app/src/core/i18n.c "English only" "English only, no dictionaries"
