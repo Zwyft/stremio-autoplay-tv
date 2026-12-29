@@ -1,5 +1,5 @@
 {
-  "version": "1.2.12",
+  "version": "1.2.13",
   "items": [
     {
       "icon": "wn_best",
@@ -37,5 +37,5 @@
       "text": "Settings › Profiles › Ask at start now turns Who's watching off and on at any time."
     }
   ],
-  "note": "From Stremio Origin 1.2 to 1.2.12. Also: starts on Home, English only, subtitles off by default."
+  "note": "From Stremio Origin 1.2 to 1.2.13. Also: starts on Home, English only, subtitles off by default."
 }

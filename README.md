@@ -101,12 +101,12 @@ TV probe, code paths and test results: [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Good to know
 
-- **No support popup or codes:** No support or donation card appears on Home, and the app shows no Ko-fi or GitHub QR codes anywhere: not in **Settings › About**, not in **What's new**. **Settings › About › What's new** keeps the app's What's new design and lists what this fork changed from Stremio Origin 1.2 to 1.2.12.
+- **No support popup or codes:** No support or donation card appears on Home, and the app shows no Ko-fi or GitHub QR codes anywhere: not in **Settings › About**, not in **What's new**. The support card, support QR and Discord code are removed from the app. **Settings › About › What's new** keeps the app's What's new design and lists what this fork changed from Stremio Origin 1.2 to 1.2.13.
 - **Optional:** Stremio sign-in (Settings › Sign in) syncs library and addons. Real-Debrid or another debrid inside Torrentio gives direct links. Trakt is under Settings › Trakt.
 - **Torrents need peers** and an ISP that allows BitTorrent.
 - **IPTV needs a playlist:** an M3U/M3U8 link or an Xtream Codes server, username and password from your provider. Channels play from the provider's own servers; a dead channel says it is not broadcasting right now.
 - **TV guide needs guide data:** the guide comes from the playlist's own XMLTV link (`x-tvg-url` / `url-tvg` in the M3U header, up to 6 links) or the Xtream server's `xmltv.php`. If your list has no guide link, paste one under **TV guide link (optional)** on the phone page. Channels match the guide by their `tvg-id` / `epg_channel_id`; ids that differ only by dots or an HD mark (Free-TV's `BBCOne.uk` and epgshare's `BBC.One.HD.uk`), or by filler words like TV, Live, Stream or National after the name (`CBS.News.National.Stream.us2` for `CBSNews.us`), or by a number after the country part in epgshare's newer US files (`Cheddar.us2` for `Cheddar.us`) match too, but never a same-named channel of another country. If a numbered epgshare link in the header has been renamed and answers 404 (US1 is now US2, CA1 is now CA2), the app tries the next number once. A channel without a match shows "No TV guide data". A `.gz` guide is unpacked on the TV. If the header names many links (Free-TV's header names 101 epgshare links), the app takes the country guides of the playlist's own channels and leaves out the giant `ALL_SOURCES` file. The guide loads at app start or when the playlist is saved.
-- **Current source version:** `1.2.12-autoplay` (versionCode 10213).
+- **Current source version:** `1.2.13-autoplay` (versionCode 10214).
 
 ## Build from source
 
