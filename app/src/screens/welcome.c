@@ -59,7 +59,7 @@
 #define SLIDE 64.0f
 #define MAXP 10
 #define MAXB 5
-#define MAXN 8
+#define MAXN 12
 #define NS 10
 /* the words: big and plain, to be read at a glance from the sofa */
 #define STEP_PX 26

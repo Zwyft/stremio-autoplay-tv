@@ -1,6 +1,8 @@
-/* Live TV: channels and broadcasts from the addons whose catalogs are of type "tv" or "channel".
-   - The channels: every live catalog's list, asked on its own (cached), for Home's Live now band, the All channels
-     page and switching channels in the player.
+/* Live TV: the iptv-org channels (core/iptv.c) and the live addons' channels, in two sections.
+   - Live TV holds iptv-org only (the country groups switched on in Settings); Sports holds the Nuvio live sports
+     addons' catalogs (their live catalogs, of type "tv" or "channel"): its own Home row, its own hub and list.
+   - The channels: every live catalog's list, asked on its own (cached), for Home's Live TV / Sports bands, the All
+     channels page and switching channels in the player.
    - Starting one: its streams are asked for and tried in the addons' order, a few seconds at most, quietly; the first
      that really sends a picture plays. None does: the viewer is told, nothing opens.
    - Recent and pinned channels, kept on this TV; the band shows them first.
@@ -9,7 +11,8 @@
 #define SB_LIVE_H
 #include "core/stremio.h"
 
-#define LIVE_ALL_ID "__allchannels" /* the band's first card: opens All channels */
+#define LIVE_ALL_ID "__allchannels" /* the Live TV band's first card: opens All channels */
+#define SPORTS_ALL_ID "__allsports" /* the Sports band's first card: opens All channels (sports only) */
 #define LIVE_TOAST "\002live" /* a toast key: a red LIVE chip before the words */
 
 /* a channel as the catalogs keep it (small: there can be thousands); live_item makes it a card */
@@ -21,8 +24,12 @@ extern int (*live_remote_on)(void); /* a phone casting (set by the phone; NULL o
 
 int  live_type(const char *type);            /* "tv" or "channel" */
 void live_refresh(int force);                /* the live catalogs asked again (at most every 10 minutes unless forced) */
-int  live_catalogs(void);                    /* how many live catalogs the installed addons have */
+int  live_catalogs(void);                    /* how many Live TV (iptv-org) catalogs there are */
 int  live_catalog(int i, const char **title, const LiveCh **ch); /* one of them as it stands: its channel count (-1: no such catalog) */
+int  live_catalogs_sports(void);             /* how many Sports catalogs the installed addons have */
+int  live_catalog_sports(int i, const char **title, const LiveCh **ch); /* one of those, as it stands (-1: no such catalog) */
+int  live_scope_of(const char *id);          /* 0 Live TV, 1 Sports, -1 not in a catalog now */
+int  live_in_scope(const char *id, int sports); /* the channel is in that section (sports: 1, Live TV: 0) */
 int  live_logo_shared(const char *url);     /* a logo many channels carry (the addon's own badge, not a channel's art): 1 */
 
 /* starting a channel: from (the list it was picked in) becomes the line-up (NULL: the one kept, else the band, else
@@ -56,8 +63,11 @@ int  live_used(void);                        /* pinned channels, or one played i
 int  live_pinned(const char *id);
 void live_pin(const Item *it, int on);
 void live_forget(const char *id);            /* out of the recent ones (and unpinned) */
-int  live_band(ItemList *out);               /* Home's live row: All channels, the pinned, a few more; 0 with no live addon */
+int  live_band(ItemList *out);               /* Home's Live TV row: All channels, the pinned, a few more; 0 with no iptv-org channels */
+int  sports_band(ItemList *out);             /* Home's Sports row: All channels, the pinned, a few more; 0 with no sports addon */
 int  live_pins(ItemList *out);               /* the pinned channels, newest pin first */
 int  live_recent(ItemList *out);             /* the channels played in the last 30 days, latest first */
+int  live_pins_scope(ItemList *out, int sports);   /* the pinned channels of one section */
+int  live_recent_scope(ItemList *out, int sports); /* the recent channels of one section */
 int  live_share_text(char *out, size_t cap); /* Share logs' live block: the catalogs and their channels, the hub and the preview, the last 5 tunes and how each went */
 #endif

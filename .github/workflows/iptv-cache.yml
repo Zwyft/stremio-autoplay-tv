@@ -1,0 +1,38 @@
+name: IPTV cache
+
+# Once a day (and on demand): builds the same cached copy of the iptv-org playlist and the US TV
+# guide that the home box makes (box/iptv-org/update.py: English, alive streams only, US first)
+# and publishes it as the "iptv-cache" prerelease, so Live TV also works away from the home
+# network. The playlist's x-tvg-url points at the published guide. The release is a prerelease:
+# the app's update check skips prereleases and the repository's "Latest" release stays the app
+# release. No secrets needed (the workflow's own token uploads the assets).
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iptv-cache
+  cancel-in-progress: false
+
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IPTV_GUIDE_URL: https://github.com/Zwyft/stremio-autoplay-tv/releases/download/iptv-cache/us-guide.xml.gz
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Update the playlist and the US guide
+        run: python3 box/iptv-org/update.py
+
+      - name: Publish the public copy
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 box/iptv-org/publish.py

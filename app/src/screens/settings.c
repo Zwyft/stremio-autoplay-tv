@@ -96,10 +96,10 @@ int settings_player_choices(const char *k, const char **v, const char **lb, int 
   for (size_t i = 0; i < sizeof PL / sizeof PL[0]; i++) if (!strcmp(PL[i].k, k)) { int n = PL[i].n < max ? PL[i].n : max; for (int j = 0; j < n; j++) { if (v) v[j] = PL[i].o[j].v; if (lb) lb[j] = PL[i].o[j].lb; } if (def) *def = PL[i].d; return n; }
   if (def) *def = ""; return 0; }
 static int lookList, openLookList; /* Appearance as the plain list (else two rows: Home Studio, All options as a list) */
-#define NCAT 12
+#define NCAT 13
 #define MAXROWS 48
 static Setting profS[PROF_MAX + 2]; /* Profiles: each one (its editor), Add, Ask at start (screens/whos.c) */
-static Setting lookAcc, lookB[4], playBase[17], playS[13], audS[6], lookS[10], langS[44], langOpt, keyS[4], traktS[6], addonS[40], acctS[1], supS[10], iptvS[3];
+static Setting lookAcc, lookB[4], playBase[17], playS[13], audS[6], lookS[10], langS[44], langOpt, keyS[4], traktS[6], addonS[40], acctS[1], supS[10], liveS[16], sportS[2];
 static Cat cats[NCAT]; static int ncat;
 static int cat_of(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; } /* a page by its rows (its place moves as pages come and go) */ /* (Keys leaves when this build carries every key) */
 
@@ -265,14 +265,17 @@ static void usb_row(void) {
   else { set_s(s, "__usbNone", T("Cache torrents on USB"), usb_unreachable(NULL, 0) ? (usb_blocked() ? T("This TV doesn't give apps its USB drives, even after a restart") : T("USB drive plugged in after the app started: restart the TV to use it")) : T("Plug in a USB drive to keep torrents on it"), NULL, 0, ""); s->raw = 1; s->off = 1; }
 }
 static void caps_known(const TvCaps *c, void *ud) { (void)c; (void)ud; play_layout(); S.dirty = 1; }
-/* Live TV: the IPTV playlist (an M3U link or an Xtream login, added from the phone); its channels join Live TV */
-static int iptv_rows(void) {
-  int n = 0;
-  if (!iptv_configured()) set_act(&iptvS[n++], "__iptv", T("IPTV playlist"), T("Add an M3U link or an Xtream login from your phone"));
-  else { char st[160]; iptv_state_text(st, sizeof st); set_act(&iptvS[n++], "__iptv", T("IPTV playlist"), st); set_act(&iptvS[n++], "__iptvOff", T("Remove IPTV playlist"), ""); }
+/* Live TV: the iptv-org source switch and the countries it lists (US first, US on by default); its rows follow at once */
+static int live_rows(void) {
+  char st[160]; iptv_state_text(st, sizeof st);
+  set_s(&liveS[0], "iptvOrgOn", "iptv-org channels", st, OO, 2, "true");
+  int n = 1;
+  for (int i = 0; i < iptv_country_count() && n < (int)(sizeof liveS / sizeof *liveS); i++) {
+    char k[32]; snprintf(k, sizeof k, "iptvOrgCc_%s", iptv_country_code(i));
+    set_s(&liveS[n++], k, iptv_country_name(i), "", OO, 2, i == 0 ? "true" : "false");
+  }
   return n;
 }
-static void iptv_closed(void *ud) { (void)ud; int ac = cat_of(iptvS); if (ac >= 0) { cats[ac].n = iptv_rows(); if (S.cat == ac && S.idx >= cats[ac].n) S.idx = cats[ac].n > 0 ? cats[ac].n - 1 : 0; } S.dirty = 1; }
 static void build(void) {
   set_s(&playBase[0], "seekStep", "Seek step", "How far Left / Right jumps in the player", SEEK, 5, "10");
   set_s(&playBase[1], "bingeWatch", "Auto-play next episode", "When an episode ends, the next one starts", OO, 2, "true");
@@ -317,13 +320,15 @@ static void build(void) {
     for (int j = 0; j < (int)(sizeof ORDER / sizeof *ORDER) && n < 40; j++) { int have = 0; for (int i = 0; i < i18n_lang_count(); i++) if (!strcmp(i18n_lang_code(i), ORDER[j])) have = 1; if (!have) continue;
       snprintf(s->dynS[n], 64, "%s", ORDER[j]); s->dyn[n].v = s->dynS[n]; s->dyn[n].lb = i18n_lang_name(ORDER[j]); n++; }
     s->opts = s->dyn; s->nopts = n; }
-  lang_opts(); int nk = keys_opts(), na = addon_opts(), nip = iptv_rows();
+  lang_opts(); int nk = keys_opts(), na = addon_opts(), nip = live_rows();
+  set_s(&sportS[0], "sportsOn", "Sports section", "Nuvio Live Sports channels in their own row on Home", OO, 2, "true");
   { int in = sb_signed_in(); set_act(&acctS[0], "__logout", in ? "Log out" : "Sign in", in ? "Sign this TV out of your Stremio account" : "Sync your library and addons"); acctS[0].danger = in; } /* (who it is: the card above it) */
   int nab = about_opts();
   /* grouped by task: what you watch, what the screens look like, account and system; Account first there */
   Cat c[NCAT] = {
     { "General", "Playback", "set_play", "Best stream, next episode, torrents", NULL, playS, 6, 0 }, /* (the counts: play_layout) */
-    { "General", "Live TV", "set_net", "IPTV playlists: M3U links and Xtream logins", NULL, iptvS, nip, 0 },
+    { "General", "Live TV", "set_net", "iptv-org channels and countries", NULL, liveS, nip, 0 },
+    { "General", "Sports", "wn_live", "Nuvio Live Sports channels", NULL, sportS, 1, 0 },
     { "General", home_rows_only() ? "Arrange rows" : "Home Studio", "pf_edit", "", "hdemo", NULL, 0, 0, 2 }, /* (the tab itself opens it, on Home; its page, the studio playing) */
     { "General", "Player Studio", "ps_picture", "", "pdemo", NULL, 0, 0, 1 }, /* (the tab itself opens it; its page, the studio playing) */
     { "General", "Audio and subtitles", "set_aud", "Audio and subtitle languages, DTS, interface sounds", NULL, audS, 6, 0 }, /* (how subtitles look: Player Studio) */
@@ -387,6 +392,8 @@ static void on_speed(int ok, double mbps, void *ud) { (void)mbps; (void)ud;
 int settings_apply_pref(const char *k, const char *v) {
   if (!strcmp(store_get(k, ""), v)) return 0;
   if (!strcmp(k, "autoBest") && !strcmp(v, "true") && !best_on()) { if (!best_speed_busy()) { best_caps_probe(NULL, NULL); best_speed_run(on_speed, NULL); } return 1; } /* (on only once this TV's line is measured, as here) */
+  if (!strcmp(k, "iptvOrgOn") || !strncmp(k, "iptvOrgCc_", 10)) { store_set(k, v); if (!strcmp(k, "iptvOrgOn")) iptv_set_on(!strcmp(v, "true")); else iptv_set_country(k + 10, !strcmp(v, "true")); board_invalidate(); int ac = cat_of(liveS); if (ac >= 0) cats[ac].n = live_rows(); S.dirty = 1; return 1; } /* (iptv-org on/off and its countries: at once) */
+  if (!strcmp(k, "sportsOn")) { store_set(k, v); live_refresh(1); board_invalidate(); S.dirty = 1; return 1; }
   if (!strcmp(k, "uiLang")) { store_set("uiLang", v); i18n_init(plat_asset_dir(), v); text_set_rtl(i18n_rtl()); text_gc(); board_invalidate(); /* the whole app in the phone's language, at once */
     if (SCR == SCR_SET) { int c = S.cat, i = S.idx, z = S.zone; enter(NULL); S.cat = c; S.idx = i; S.zone = z == 2 ? 1 : z; show_cat(c, 0); S.enterAt = app_now() - 10; } return 1; }
   store_set(k, v); S.dirty = 1;
@@ -417,6 +424,9 @@ static void set_val(Setting *o, const char *v, int dir) {
   store_set(o->k, v); S.dirty = 1;
   if (!strcmp(o->k, "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(v, "orig") ? "true" : "false"); /* (a language: picked by itself; Original: the film's own. Kept for the phone's remote and older builds) */
   if (!strcmp(o->k, "playFromHome")) board_invalidate(); /* (Home's buttons come and go with it) */
+  if (!strcmp(o->k, "iptvOrgOn")) { iptv_set_on(!strcmp(v, "true")); board_invalidate(); int ac = cat_of(liveS); if (ac >= 0) cats[ac].n = live_rows(); } /* (iptv-org on/off: its rows follow, Live TV at once) */
+  else if (!strncmp(o->k, "iptvOrgCc_", 10)) { iptv_set_country(o->k + 10, !strcmp(v, "true")); board_invalidate(); int ac = cat_of(liveS); if (ac >= 0) cats[ac].n = live_rows(); } /* (a country on/off: at once) */
+  else if (!strcmp(o->k, "sportsOn")) { live_refresh(1); board_invalidate(); } /* (the Sports row comes and goes with it) */
   if (!strcmp(o->k, "bgTrailer") || !strcmp(o->k, "seekPreviews") || !strcmp(o->k, "uiSound")) play_layout(); /* its volume row comes and goes with it, right under it */
   if (!strcmp(o->k, "traktRows") || !strcmp(o->k, "traktMarks") || !strcmp(o->k, "traktCw")) board_invalidate(); /* Trakt's rows come and go on Home */
   if (!strncmp(o->k, "adOn_", 5)) { extern void board_addons_changed(void); board_addons_changed(); int ac = cat_of(addonS); if (ac >= 0) cats[ac].n = addon_opts(); return; } /* an addon on/off here: rows, metadata and streams follow */
@@ -453,7 +463,7 @@ static float right_w(const Setting *o, int focused) { /* what sits right of the 
 #define DS_PX 26     /* a setting's description: 26 px on 34 px lines, at most 3 lines */
 #define DS_LH 34.0f
 /* the words under a row: only About's rows and the best stream's (its connection measured) keep them */
-static int keep_ds(const Setting *o) { return (o >= supS && o < supS + sizeof supS / sizeof *supS) || !strcmp(o->k, "autoBest") || !strcmp(o->k, "__tserver") || !strcmp(o->k, "__iptv") || !strcmp(o->k, "__homeEdit") || !strcmp(o->k, "__pstudio") || (!strncmp(o->k, "adOn_", 5) && !strcmp(store_get(o->k, "true"), "false")); } /* (Home Studio: its one line under it; an addon switched off: whose it is off for) */
+static int keep_ds(const Setting *o) { return (o >= supS && o < supS + sizeof supS / sizeof *supS) || !strcmp(o->k, "autoBest") || !strcmp(o->k, "__tserver") || !strcmp(o->k, "iptvOrgOn") || !strcmp(o->k, "sportsOn") || !strcmp(o->k, "__homeEdit") || !strcmp(o->k, "__pstudio") || (!strncmp(o->k, "adOn_", 5) && !strcmp(store_get(o->k, "true"), "false")); } /* (Home Studio: its one line under it; an addon switched off: whose it is off for) */
 static int ds_lines(const Setting *o) { if (!o->ds[0] || !keep_ds(o)) return 0; int n = text_wrap_count(o->raw ? o->ds : T(o->ds), CLW - 48 - right_w(o, 0), 3, DS_PX, 400, 0); return n < 1 ? 1 : n; }
 static unsigned hash_s(const char *s, unsigned h) { while (*s) h = h * 31 + (unsigned char)*s++; return h; }
 /* what a row draws beside its words, measured once: again when the layout is redone, its value or the language
@@ -598,8 +608,6 @@ static int key(int k) {
       if (!strcmp(op->k, "__trakt")) { qrcard_show_trakt(on_trakt_card, NULL); return 1; }
       if (!strcmp(op->k, "__traktOff")) { trakt_key_clear(); relang(); toast(T("The Trakt id is gone"), 2000, NULL); return 1; }
       if (!strcmp(op->k, "__keys")) { settings_open_keys(); return 1; }
-      if (!strcmp(op->k, "__iptv")) { qrcard_show_iptv(iptv_closed, NULL); return 1; }
-      if (!strcmp(op->k, "__iptvOff")) { iptv_clear(); board_invalidate(); iptv_closed(NULL); toast(T("IPTV playlist removed"), 2200, NULL); return 1; }
       if (!strcmp(op->k, "__tserver")) { qrcard_show_tserver(ts_closed, NULL); return 1; }
       if (!strncmp(op->k, "__prof:", 7)) { int i = (int)(op - cat->opts); if (i >= 0 && i < PROF_MAX + 2 && pcFd[i] > 0) whos_edit_from(op->k + 7, pcFx[i], pcFy[i], pcFd[i]); else whos_edit(op->k + 7); return 1; }
       if (!strcmp(op->k, "__profAdd")) { whos_edit(NULL); return 1; }
@@ -623,7 +631,7 @@ static void tick(float dt) {
   ab_tick();
   { static unsigned ph; static char pa[12]; if (profiles_list_hash() != ph || strcmp(pa, profiles_active())) { ph = profiles_list_hash(); snprintf(pa, sizeof pa, "%s", profiles_active()); set_count(profS, prof_opts()); S.dirty = 1; } } /* a profile made, renamed or gone */
   if (usb_serial() != usbSeen) { usb_row(); play_layout(); S.dirty = 1; } /* a drive came or went, or its switch moved */
-  { static unsigned ipSeen, egSeen; if (iptv_gen() != ipSeen || epg_gen() != egSeen) { ipSeen = iptv_gen(); egSeen = epg_gen(); int ac = cat_of(iptvS); if (ac >= 0) { cats[ac].n = iptv_rows(); if (S.cat == ac && S.idx >= cats[ac].n) S.idx = cats[ac].n > 0 ? cats[ac].n - 1 : 0; } S.dirty = 1; } } /* the IPTV playlist loading or gone: its rows follow */
+  { static unsigned ipSeen, egSeen; if (iptv_gen() != ipSeen || epg_gen() != egSeen) { ipSeen = iptv_gen(); egSeen = epg_gen(); char st[160]; iptv_state_text(st, sizeof st); if (strcmp(liveS[0].ds, st)) { snprintf(liveS[0].ds, sizeof liveS[0].ds, "%s", st); liveS[0].raw = 0; S.dirty = 1; } } } /* the iptv-org list loading or the guide coming in: the Live TV row's words follow */
   if (update_serial() != aboutSeen) { for (int i = 0; i < ncat; i++) if (cats[i].opts == supS) { cats[i].n = about_opts(); if (S.cat == i && S.idx >= cats[i].n) S.idx = cats[i].n - 1; } S.dirty = 1; } /* the update moved on: its rows follow */
   { int fr = (S.zone == 1 || S.zone == 2) && S.cat == S.shown && S.idx < cats[S.shown].n && S.idx < MAXROWS && pv_kind(&cats[S.shown].opts[S.idx]) ? S.idx : -1; if (fr != pvFocusRow) { pvFocusRow = fr; pvFocusAt = app_now(); if (fr >= 0) pvKindFocusAt[pv_kind(&cats[S.shown].opts[fr])] = pvFocusAt; } } /* (a preview row focused: its scene plays from here) */
   if (S.dirty) layout();

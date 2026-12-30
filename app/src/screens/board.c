@@ -212,10 +212,13 @@ static int style_shown(void) { return hsShown < 0 ? home_style() : hsShown; }
 static int hs_ms(const Board *b) { return b->kind == 0 && style_shown() ? (style_shown() == LY_UNFOLD && !app_key_held() ? 140 : 220) : 150; } /* (Unfold: 140 after a single press, its words in as the unit settles; a held key as the others) */ /* the hero after a move: the layouts' words and art follow once the focus has rested 220 ms */
 static float hs_k(void) { return hsA.v > 0 || hsShown >= 0 ? hsA.v : 1; }
 static float rows_top(const Board *b) { if (b->kind != 0) return ROWS_TOP; float k = home_ka(), lift = k > 1 ? (k - 1) * (RC_H + 60 + 37) : 0; return ROWS_TOP - lift; } /* (Classic: never over 100%, its own top; bigger only for a moment, gliding down from another layout's size) */
-static int band_on(void) { live_refresh(0); return live_catalogs() > 0; } /* (the live catalogs known first: the live row holds them, never rows of their own) */ /* (the live row holds the live catalogs: they are not rows of their own) */
-/* every row Home can have, in the person's order: Continue Watching, Upcoming, Live TV, then each catalog; one not in
-   the saved order (an addon installed since) goes just after the row it follows by default */
-int board_home_slots(HomeSlot *out, int max) { static CatalogDef defs[MAXROWS]; int nd = sb_home_defs(defs, MAXROWS - 1); return home_slots(out, max, defs, nd, band_on()); } /* (the rule: core/homeslots.c, the same on every face) */
+static int band_on(void) { live_refresh(0); return live_catalogs() > 0; } /* (the iptv-org channels known first: the Live TV row holds them, never rows of their own) */
+static int sports_on(void) { live_refresh(0); return live_catalogs_sports() > 0; } /* (the sports addon's catalogs: their own Sports row) */
+static int live_all_id(const char *id) { return id && (!strcmp(id, LIVE_ALL_ID) || !strcmp(id, SPORTS_ALL_ID)); } /* the All channels card of either section */
+static int sports_all_id(const char *id) { return id && !strcmp(id, SPORTS_ALL_ID); }
+/* every row Home can have, in the person's order: Continue Watching, Upcoming, For you, Live TV, Sports, then each catalog;
+   one not in the saved order (an addon installed since) goes just after the row it follows by default */
+int board_home_slots(HomeSlot *out, int max) { static CatalogDef defs[MAXROWS]; int nd = sb_home_defs(defs, MAXROWS - 1); return home_slots(out, max, defs, nd, band_on(), sports_on()); } /* (the rule: core/homeslots.c, the same on every face) */
 static Row *row_add(Board *b, const char *title, int wide, int label) {
   if (b->n >= MAXROWS) return NULL; Row *r = &b->rows[b->n++]; row_clear(r); memset(r, 0, sizeof *r); prep_free(r);
   snprintf(r->title, sizeof r->title, "%s", title); r->k = b->kind == 0 ? home_cardk(home_ka()) : 1; r->wide = wide; r->label = label; r->hidden = 1; r->closing = 0; r->hk = 1; r->popCol = -1; r->home = b->kind == 0; tween_set(&r->off, 0); tween_set(&r->a, 1); return r;
@@ -292,7 +295,8 @@ static void closing_row(Board *b, const KeptRow *kp, int nk, const char *title, 
 static void board_special_row(Board *b, const KeptRow *kp, int nk, int which) {
   if (which == 0) { ItemList cw; if (lib_cw_items(&cw) > 0) { Row *r = row_add(b, "Continue Watching", 1, 0); if (r) { r->items = cw; r->hidden = 0; } else itemlist_clear(&cw); } else { itemlist_clear(&cw); closing_row(b, kp, nk, "Continue Watching", 1, 0); } }
   else if (which == 1) { ItemList up; if (notify_upcoming(&up) > 0) { Row *r = row_add(b, "Upcoming episodes", 1, 0); if (r) { r->items = up; r->hidden = 0; } else itemlist_clear(&up); } else closing_row(b, kp, nk, "Upcoming episodes", 1, 0); } /* the library's series airing in the next two weeks */
-  else { ItemList lv; memset(&lv, 0, sizeof lv); /* (Discover never asks live_band: cleared below either way) */ if (b->kind == 0 && live_band(&lv) > 0) { Row *r = row_add(b, "Live TV", 0, 0); if (r) { r->items = lv; r->hidden = 0; r->round = 1; } else itemlist_clear(&lv); } else { itemlist_clear(&lv); if (b->kind == 0) closing_row(b, kp, nk, "Live TV", 0, 1); } } /* a live addon installed: All channels, the pinned, a few more */
+  else if (which == 2) { ItemList lv; memset(&lv, 0, sizeof lv); /* (Discover never asks live_band: cleared below either way) */ if (b->kind == 0 && live_band(&lv) > 0) { Row *r = row_add(b, "Live TV", 0, 0); if (r) { r->items = lv; r->hidden = 0; r->round = 1; } else itemlist_clear(&lv); } else { itemlist_clear(&lv); if (b->kind == 0) closing_row(b, kp, nk, "Live TV", 0, 1); } } /* iptv-org channels: All channels, the pinned, a few more */
+  else { ItemList sp; memset(&sp, 0, sizeof sp); if (b->kind == 0 && sports_band(&sp) > 0) { Row *r = row_add(b, "Sports", 0, 0); if (r) { r->items = sp; r->hidden = 0; r->round = 1; } else itemlist_clear(&sp); } else { itemlist_clear(&sp); if (b->kind == 0) closing_row(b, kp, nk, "Sports", 0, 1); } } /* the sports addon: its own row, same look */
 }
 /* ---- Discover's listing: the catalog chosen in the strip, asked with its genre, as lines of posters; its next page
    asked as the focus nears the end ---- */
@@ -420,8 +424,8 @@ static void load_catalog_rows(Board *b, int disc, int keep) {
     if (slots[si].kind == 4) { int n0 = b->n; ItemList fy; memset(&fy, 0, sizeof fy); /* For you (core/taste.h): the picks for the moment, as a row */
       if (taste_row(&fy, 20) > 0) { Row *r = row_add(b, "For you", 0, 0); if (r) { r->items = fy; r->hidden = 0; } else itemlist_clear(&fy); } else { itemlist_clear(&fy); if (all) { Row *e = row_add(b, "For you", 0, 0); if (e) e->hidden = 0; } }
       if (b->n > n0) { Row *e = &b->rows[b->n - 1]; snprintf(e->key, sizeof e->key, "%s", slots[si].key); e->dim = slots[si].hidden != 0; } continue; }
-    if (slots[si].kind < 3) { int n0 = b->n; board_special_row(b, kp, nk, slots[si].kind);
-      if (b->n == n0 && all) { Row *e = row_add(b, slots[si].title, slots[si].kind < 2, 0); if (e) { e->round = slots[si].kind == 2; e->hidden = 0; } } /* (editing: an empty one still has its place to move) */
+    if (slots[si].kind < 3 || slots[si].kind == 5) { int n0 = b->n; board_special_row(b, kp, nk, slots[si].kind);
+      if (b->n == n0 && all) { Row *e = row_add(b, slots[si].title, slots[si].kind < 2, 0); if (e) { e->round = slots[si].kind == 2 || slots[si].kind == 5; e->hidden = 0; } } /* (editing: an empty one still has its place to move) */
       if (b->n > n0) { Row *e = &b->rows[b->n - 1]; snprintf(e->key, sizeof e->key, "%s", slots[si].key); e->dim = slots[si].hidden != 0; } continue; }
     int d = slots[si].d; if (d < 0 || d >= nd) continue;
     Row *r = row_add(b, defs[d].title, 0, 0); if (!r) break; int ri = (int)(r - b->rows); r->def = defs[d]; r->hasDef = 1; snprintf(r->key, sizeof r->key, "%s", slots[si].key); r->dim = slots[si].hidden != 0;
@@ -764,7 +768,7 @@ static void logos_ahead(Board *b, int force) {
     for (int c = r->col - 2; c <= r->col + 8; c++) { if (c < 0 || c >= r->items.n) continue; logo_src(&r->items.items[c], lu, sizeof lu); if (lu[0]) img_prefetch_pri(lu, 520, 175); } }
 }
 /* a channel or All channels: no film details to wait for, a logo worth waiting for (never its name first), slower softer fades */
-static int hero_live(const Item *it) { return live_type(it->type) || !strcmp(it->id, LIVE_ALL_ID); }
+static int hero_live(const Item *it) { return live_type(it->type) || live_all_id(it->id); }
 static float fade_out(const Board *b) { return hero_live(&b->hero) ? 0.20f : 0.12f; }
 static float fade_in(const Board *b) { return hero_live(&b->hero) ? 0.34f : 0.20f; }
 static double logo_wait(const Item *it) { return hero_live(it) ? 2.0 : 1.1; }
@@ -876,7 +880,7 @@ static void hero_apply(Board *b) {
 static int uf_carry_col(Board *b, int from, int to);
 static void uf_frost_want(const char *url, int w, int h); static int uf_land(const Item *it, char *bu, size_t cap); static int ufWantN;
 /* Unfold: the glass a unit a key away will open with (its backdrop's frost, or its poster's when it has no landscape picture) */
-static void uf_want_for(const Row *o, int c) { if (c < 0 || c >= o->items.n) return; const Item *it = &o->items.items[c]; if (live_type(it->type) || !strcmp(it->id, LIVE_ALL_ID)) return;
+static void uf_want_for(const Row *o, int c) { if (c < 0 || c >= o->items.n) return; const Item *it = &o->items.items[c]; if (live_type(it->type) || live_all_id(it->id)) return;
   char bu[512], pu[512]; if (uf_land(it, bu, sizeof bu)) uf_frost_want(bu, 1280, 720); else { sb_poster_of(it, pu, sizeof pu); if (WIDE(o)) uf_frost_want(pu, 342, 513); else uf_frost_want(pu, (int)UF_SW, (int)UF_SH); } }
 static void hero_ahead(Board *b) {
   if (b->aheadDone || app_idle() < 0.3f || b->rowIdx >= b->n) return; b->aheadDone = 1;
@@ -1032,9 +1036,9 @@ static float hlLk, hlBxa; static Item hlLast; static double hlT;
 static void hero_chan(Board *b, int st) {
   double now = app_now(); float dt = hlT > 0 ? (float)(now - hlT) : 0; hlT = now; if (dt > 0.1f) dt = 0.1f;
   { const Item *f = cur() == b ? focused_of(b) : NULL; /* a channel's hero up: its preview plays in the box */
-    if (f && live_type(f->type) && strcmp(f->id, LIVE_ALL_ID) && !topNav.active && !app_overlay && !saver_on()) /* (the focused channel, its hero or not: back from the player it plays on) */ { float bx, by, bw, bh; if (lpk_box(b, &bx, &by, &bw, &bh)) lpk_want(f, bx, by, bw, bh); } }
+    if (f && live_type(f->type) && !live_all_id(f->id) && !topNav.active && !app_overlay && !saver_on()) /* (the focused channel, its hero or not: back from the player it plays on) */ { float bx, by, bw, bh; if (lpk_box(b, &bx, &by, &bw, &bh)) lpk_want(f, bx, by, bw, bh); } }
   int live = b->heroSet && live_type(b->view.type); /* (the title shown) */ hlLk += ((float)live - hlLk) * fminf(1, dt * 5); { float wk = hlLk * hs_k(); if (st <= LY_CINEMA && wk > 0.003f) livewall_hero(wk); } /* (the flat layouts: none) */
-  { const Item *f = cur() == b && !topNav.active ? focused_of(b) : NULL; int ch = f && live_type(f->type) && strcmp(f->id, LIVE_ALL_ID);
+  { const Item *f = cur() == b && !topNav.active ? focused_of(b) : NULL; int ch = f && live_type(f->type) && !live_all_id(f->id);
     if (ch) hlLast = *f; hlBxa += ((ch ? 1.f : 0.f) - hlBxa) * fminf(1, dt * 6); } }
 static void hero_live_box(Board *b, float r) { /* (over the wall; Unfold: in its unit's art) */
   if (hlBxa > 0.003f && hlLast.id[0]) { char lu[512]; sb_logo_of(&hlLast, lu, sizeof lu); if (!lu[0]) sb_poster_of(&hlLast, lu, sizeof lu); float bx, by, bw, bh; if (lpk_box(b, &bx, &by, &bw, &bh)) lpk_draw(hlLast.id, lu, bx, by, bw, bh, r > 0 ? r : bw < LPK_W ? 20 : 28, hlBxa * hs_k(), RGB(22, 20, 30), RGB(12, 11, 17)); } }
@@ -1072,13 +1076,13 @@ static const char *chan_cat(const char *id, char *cb, size_t cap) { const char *
   if (d && (!strcmp(d, "\xc2\xb7 tv") || !strcmp(d, "\xc2\xb7 channel"))) { *d = 0; n = strlen(cb); while (n && cb[n - 1] == ' ') cb[--n] = 0; } return cb; }
 static float chan_mark(const HeroView *v, float x, float y, float sc, int row, uint32_t under) { int rtl = app_rtl();
   static float k3[3]; static char kid[SB_ID]; if (strcmp(kid, v->id)) { snprintf(kid, sizeof kid, "%s", v->id); k3[0] = k3[1] = k3[2] = 0; }
-  if (!strcmp(v->id, LIVE_ALL_ID)) { static float lw; static unsigned lg; if (!lw || lg != i18n_gen()) { lg = i18n_gen(); lw = text_width(T("LIVE"), 24 * sc, 800, 1.5f); } /* (All channels: LIVE, red) */
+  if (live_all_id(v->id)) { static float lw; static unsigned lg; if (!lw || lg != i18n_gen()) { lg = i18n_gen(); lw = text_width(T("LIVE"), 24 * sc, 800, 1.5f); } /* (All channels: LIVE, red) */
     float cw = lw + 30 * sc, ch = 38 * sc, cx = rtl ? x - cw : x; gfx_rrect(cx, y, cw, ch, 8 * sc, RGB(0xd8, 0x32, 0x3c)); text_draw(T("LIVE"), cx + 15 * sc, y + ch / 2 - text_line_height((int)(24 * sc)) / 2.0f, (int)(24 * sc), 800, WHITE_A(255), 1.5f, 0, ALIGN_LEFT); return cw; }
   { const char *ids[1] = { v->id }, *tys[1] = { v->type }; live_probe_visible(ids, tys, 1); } return live_mark(x, y, sc, rtl, k3, live_reach(v->id), row, under); }
 /* the line under a title in the layouts: an episode's number and time left, a channel's place in the row, else its facts */
 static float facts_draw(Board *b, const MetaParts *mp, float x, float y, int px, uint32_t c, float maxW, int ep) { /* its width */
   const Item *it = &b->viewIt; int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT; char t[160] = "";
-  if (live_type(b->view.type) || !strcmp(b->view.id, LIVE_ALL_ID)) { if (b->vN > 0) snprintf(t, sizeof t, "%s  \xc2\xb7  %d / %d", T("Live TV"), b->vCol, b->vN); else snprintf(t, sizeof t, "%s", T("Live TV")); }
+  if (live_type(b->view.type) || live_all_id(b->view.id)) { const char *sec = sports_all_id(b->view.id) || (live_type(b->view.type) && live_scope_of(b->view.id) == 1) ? T("Sports") : T("Live TV"); if (b->vN > 0) snprintf(t, sizeof t, "%s  \xc2\xb7  %d / %d", sec, b->vCol, b->vN); else snprintf(t, sizeof t, "%s", sec); }
   else if (ep && (it->cw || it->airAt > 0) && (b->vEp[0] || b->vLeft[0])) snprintf(t, sizeof t, "%s%s%s", b->vEp, b->vEp[0] && b->vLeft[0] ? "  \xc2\xb7  " : "", b->vLeft);
   if (t[0]) { text_draw(t, x, y, px, 500, c, 0, maxW, al); float tw = text_width(t, px, 500, 0); return tw < maxW ? tw : maxW; } return meta_draw_p(mp, x, y, c, al); }
 /* Play from Home (a proposal, shown with SB_PLAYLINE=1): one line under a title's words saying what the Play key starts
@@ -1089,7 +1093,7 @@ int play_home_on(void) { return !home_rows_only() && best_on() && !strcmp(store_
 int app_ok_plays(const Item *it);
 /* the pill shows where OK plays: Play from Home on, any title or channel; off, only the cards OK already plays from
    (Continue Watching, a channel), so it always says what OK does. Never All channels */
-static int play_pill(Board *b) { const Item *it = &b->viewIt; if (!strcmp(b->view.id, LIVE_ALL_ID)) return 0; return play_home_on() || app_ok_plays(it); }
+static int play_pill(Board *b) { const Item *it = &b->viewIt; if (live_all_id(b->view.id)) return 0; return play_home_on() || app_ok_plays(it); }
 static float play_h(int px) { return px * 2.0f; } /* the button's height */
 /* the button: a white pill, the play mark and Play or Resume in it, dark; beside it, quieter, the hint that holding OK opens the title's page. y its top */
 static float play_line_at(const Item *it, float x, float y, int px, float a, int al);
@@ -1111,7 +1115,7 @@ static void progress_draw(float x, float y, float w, float p, float a) { if (p <
    the block standing on y 730 and growing upward with them. The trailer: the description goes, the logo and facts stay */
 static void ci_info(Board *b, float a, float ta, float ma) {
   HeroView *v = &b->view; HeroLay *hl = hero_lay(b); const Item *it = &b->viewIt; int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT; float x = rtl ? SB_W - 48 : 48, W = 720;
-  int chan = live_type(v->type), all = !strcmp(v->id, LIVE_ALL_ID), resume = it->cw && it->progress > 0, dn = 0, dpx = 24; float dw = W, dlh = 30; const char *dd = !chan && !all ? v->desc : ""; ci_desc_fit(dd, &dpx, &dw, &dlh, &dn);
+  int chan = live_type(v->type), all = live_all_id(v->id), resume = it->cw && it->progress > 0, dn = 0, dpx = 24; float dw = W, dlh = 30; const char *dd = !chan && !all ? v->desc : ""; ci_desc_fit(dd, &dpx, &dw, &dlh, &dn);
   float plH = play_pill(b) ? play_h(26) + 30 : 0, bot = ci_base() - 56, blk = dn * dlh + plH + (resume && !plH ? 20 : 0), dTop = bot - (blk > 30 ? blk : 30), fBase = dTop - 14, hBot = fBase - BL(28) - 28;
   gfx_opacity_push(a);
   float top; if (all) { gfx_opacity_push(ta); top = hBot - 112; livewall_word(x, top, 112, W, al); gfx_opacity_pop(); }
@@ -1145,8 +1149,8 @@ static void hero_draw(Board *b) {
   /* Classic: from under the top bar's pills down */
   float nameW = HERO_W; int namePx = 76, nameN = 2;
   HeroView *v = &b->view; HeroLay *hl = hero_lay(b); float lw, lh; GLuint lt;
-  if (!strcmp(v->id, LIVE_ALL_ID)) { /* All channels: LIVE and what is in it, its wordmark, a line under */
-    int tot = 0, nc = live_catalogs(); for (int c = 0; c < nc; c++) { int n = live_catalog(c, NULL, NULL); if (n > 0) tot += n; }
+  if (live_all_id(v->id)) { /* All channels: LIVE and what is in it, its wordmark, a line under */
+    int tot = 0, nc = sports_all_id(v->id) ? live_catalogs_sports() : live_catalogs(); for (int c = 0; c < nc; c++) { int n = sports_all_id(v->id) ? live_catalog_sports(c, NULL, NULL) : live_catalog(c, NULL, NULL); if (n > 0) tot += n; }
     /* over the words: LIVE with its breathing dot, then what is in it */
     static float lw; static unsigned lg; if (!lw || lg != i18n_gen()) { lg = i18n_gen(); lw = text_width(T("LIVE"), 24, 800, 4.0f); }
     float lh = text_line_height(24), pu = 0.5f + 0.5f * sinf((float)app_now() * 3.0f), dx = rtl ? x - 8 : x + 8;
@@ -1158,7 +1162,7 @@ static void hero_draw(Board *b) {
       xline_draw_w(&xl, tot ? line : xline_wait(&ws, gen, T("Loading channels…"), 1, WL_LIVE, WL_ACT_NONE, 0), rtl ? lx - lw - 22 : lx + lw + 22, y + lh / 2 - text_line_height(26) / 2, 26, 500, 0.5f, WHITE_A(190), nameW, align); }
     y += lh + 14;
     y += livewall_word(x, y, 112, nameW, align) + 18;
-    if (y + DESC_LH <= rows_top(b) - 10) text_draw(T("All your live add-ons, in one place."), x, y, DESC_PX, 400, WHITE_A(204), 0, nameW, align);
+    if (y + DESC_LH <= rows_top(b) - 10) text_draw(T(sports_all_id(v->id) ? "All your sports channels, in one place." : "All your live add-ons, in one place."), x, y, DESC_PX, 400, WHITE_A(204), 0, nameW, align);
     gfx_offset_pop(); gfx_opacity_pop(); return; }
   int chan = live_type(v->type); float metaH = text_line_height(META_PX) > 34 ? text_line_height(META_PX) : 34, logoMaxH = CL_ART, artTop = y; /* (the art's box: its foot fixed, whatever the title) */
   if (!chan && hl->homeName > 1) namePx = 56; /* (a name on two lines: smaller, so it keeps to the box) */
@@ -1283,8 +1287,8 @@ static void board_tick(float dt) {
   Board *b = cur(); if (!b) return; tween_tick(&FL.a, dt); if (FL.open && !filtOn(b)) filt_close(); if (b->kind == 1) filt_live(b);
   if (b == &boards[0] && b->kind == 0 && SCR == SCR_HOME && !player_open() && !app_overlay) { /* (the live catalogs came in after Home was made: its Live TV row gets them) */
     static double lvAt; double nw = app_now(); if (nw - lvAt > 0.6) { lvAt = nw;
-      for (int i = 0; i < b->n; i++) { Row *r = &b->rows[i]; if (!r->round || r->hasDef || strcmp(r->title, "Live TV")) continue;
-        ItemList lv; int n = live_band(&lv); itemlist_clear(&lv); if (n != r->items.n) board_rebuild(); break; } } }
+      for (int i = 0; i < b->n; i++) { Row *r = &b->rows[i]; if (!r->round || r->hasDef) continue; int sp = !strcmp(r->title, "Sports"); if (strcmp(r->title, "Live TV") && !sp) continue;
+        ItemList lv; int n = sp ? sports_band(&lv) : live_band(&lv); itemlist_clear(&lv); if (n != r->items.n) board_rebuild(); break; } } }
   timer_tick(&b->fade, dt); nudge_tick(&b->nudge, dt);
   if (b->kind == 1) { int sp = spotOn(b), hs = b->heroSet && b->heroSpot;
     /* the rows lower and dim with the spotlight's face (it changes while the hero is invisible); its dots come with it */
@@ -1546,7 +1550,7 @@ static void lay_shapes(Board *b) {
 /* a channel as a tile (Unfold's open row): dark glass, its logo in the middle, its name under it */
 static void live_tile(const Item *it, float x, float y, float w, float h, int bold) {
   int bare = bold == 2, nobox = bold >= 2; if (bold == 3) bold = 0; /* (2: in Unfold's unit, no box of its own nor its name, which the unit's words carry; the logo alone. 3: Unfold's row, its box drawn by the row at the card's own size and corner) */
-  if (!strcmp(it->id, LIVE_ALL_ID)) { if (!nobox) livewall_card(x, y, w, h, CARD_R, 0); return; }
+  if (live_all_id(it->id)) { if (!nobox) livewall_card(x, y, w, h, CARD_R, 0); return; }
   if (!nobox) { gfx_rrect(x, y, w, h, CARD_R, RGB(0x1c, 0x1f, 0x28)); gfx_rrect_v(x, y, w, h * 0.6f, CARD_R, WHITE_A(10), WHITE_A(0)); }
   const char *art = it->poster[0] ? it->poster : it->background[0] ? it->background : it->logo; float npx = h > 200 ? 24 : 20; int nl = 1; if (!bare) { while (npx > 18 && text_wrap_count(it->name, w - 24, 3, (int)npx, bold ? 700 : 600, 0) > 2) npx -= 2; nl = text_wrap_count(it->name, w - 24, 2, (int)npx, bold ? 700 : 600, 0); if (nl < 1) nl = 1; } /* (its name whole: on two lines when one is not enough, smaller for a long one; the logo's box gives it the room) */
   float nlh = text_line_height((int)npx), nh = nlh * nl, lb = bare ? h - 24 : h - nh - 18 - 12, lbw = w * (bare ? 0.5f : 0.66f), lbh = lb * (bare ? 0.5f : 0.62f);
@@ -1571,7 +1575,7 @@ static void card_at(const Row *r, const Item *it, const CardPrep *cp, float x, f
     if (ufNameK <= 0.003f) {} else if (nl > 1) text_draw_wrapped(it->name, x + cw / 2, y + ch + 10, nw, 2, px, wt, nc, 0, ALIGN_CENTER, px * 1.18f); else text_draw(it->name, x + cw / 2, y + ch + 10, px, wt, nc, 0, 0, ALIGN_CENTER); }
   else if (r->round) { card_draw_round(it, x, y, cw); text_draw(it->name, x + cw / 2, y + ch + 14, 22, bold ? 700 : 600, bold ? WHITE_A(255) : WHITE_A(200), 0, cw + 8, ALIGN_CENTER); }
   else { int sh = gone ? card_draw_wh(it, x, y, cw, ch, land(r), r->label, 0) : card_draw_prep(it, cp, x, y, cw, ch, land(r), r->label, load);
-    if (ly == LY_CINEMA && !WIDE(r) && sh >= 0 && strcmp(it->id, LIVE_ALL_ID)) { int in = r->items.n && (uintptr_t)it >= (uintptr_t)r->items.items && (uintptr_t)it < (uintptr_t)(r->items.items + r->items.n); cine_words(r, in ? (int)(it - r->items.items) : -1, it, x, y, cw, ch); } } /* (a stand-in already says its name) */
+    if (ly == LY_CINEMA && !WIDE(r) && sh >= 0 && !live_all_id(it->id)) { int in = r->items.n && (uintptr_t)it >= (uintptr_t)r->items.items && (uintptr_t)it < (uintptr_t)(r->items.items + r->items.n); cine_words(r, in ? (int)(it - r->items.items) : -1, it, x, y, cw, ch); } } /* (a stand-in already says its name) */
   if (k != 1) gfx_scale_pop(); }
 static int tr_can(const Row *r);
 /* the trailer's card at full growth, from the poster at rest (fx: its left, already mirrored; cy: its top): 16:9, a little
@@ -1777,7 +1781,7 @@ static uint32_t lay_theme(Board *b) {
   static uint32_t want = 0xff3a3550u; static double at; static unsigned fr = ~0u; if (fr == gfx_frame()) return ltNow; fr = gfx_frame(); /* (asked more than once a frame: moved once) */
   const Item *it = b->heroSet ? &b->viewIt : NULL; double t = app_now(); float dt = at > 0 ? (float)(t - at) : 0; at = t; if (dt > 0.1f) dt = 0.1f;
   int dyn = accent_dynamic() && !(b->kind == 0 && ED.on && ED.cat == C_COLOUR); uint32_t c[4], l[4]; /* (the studio's Colour stop: the accent itself, which previews each choice) */
-  if (dyn && it && it->id[0] && !live_type(it->type) && strcmp(it->id, LIVE_ALL_ID)) { char pu[512], lu[512];
+  if (dyn && it && it->id[0] && !live_type(it->type) && !live_all_id(it->id)) { char pu[512], lu[512];
     if (accent_tints(it->id, sb_poster_of(it, pu, sizeof pu), sb_logo_of(it, lu, sizeof lu), c, l, NULL) == 1) want = (strcmp(store_get("accent", "logo"), "logo") ? c[0] : l[0]) | 0xff000000u; }
   else want = ACC | 0xff000000u;
   ltNow = col_mix(ltNow, want, fminf(1, dt * (dyn ? 3.5f : 12))); return ltNow; } /* (a chosen accent already fades by itself: followed closely) */
@@ -1932,7 +1936,7 @@ static void uf_melt(float ax, float aw, float cy, float uh, float fw, float gap,
   if (!rtl) { uf_ramp(0, ax + aw - fw, cy, fw, uh, pc, 0, 0, 0); if (gap > R + 2) gfx_rect(ax + aw - 1, cy, 3, uh, pc); } else { uf_ramp(0, ax, cy, fw, uh, pc, 0, 0, 1); if (gap > R + 2) gfx_rect(ax - 2, cy, 3, uh, pc); } }
 static void uf_unit(Board *b, Row *r, int ri, int ci, float cy, int active) {
   const Item *it = &r->items.items[ci]; float ux, uw, uh, u = uf_unit_rect(r, ci, &ux, &uw, &uh);
-  float pa = sstep(0, UF_HAND(r), u) * uf_edge(r, ci); if (pa <= 0.003f) return; /* (there early: a unit takes its room from its first frame, and is seen to) */ int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT, all = !strcmp(it->id, LIVE_ALL_ID), chan = live_type(it->type) || all;
+  float pa = sstep(0, UF_HAND(r), u) * uf_edge(r, ci); if (pa <= 0.003f) return; /* (there early: a unit takes its room from its first frame, and is seen to) */ int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT, all = live_all_id(it->id), chan = live_type(it->type) || all;
   float s = uh / UF_SH, R = uf_card_r(r) + (24 * s - uf_card_r(r)) * u, aw = UF_AW * s; if (aw > uw) aw = uw; float ax = rtl ? ux + uw - aw : ux; /* (narrower than its art: the art the unit's width, standing in it; right-to-left too, never shifted out past its leading edge) */
   float gap = uw - aw, gr = gap < R ? (gap > 0 ? gap : 0) : R, ex = rtl ? ax - gr : ax, ew = aw + gr, fw = 240 * s * sstep(0, 1, gap / (540 * s)); if (fw > aw * 0.5f) fw = aw * 0.5f; /* (the art drawn a corner wider on the words' side, cut there: no rounded corner at the seam; while the unit is still about as narrow as its art, its far corners are the unit's own, never square ones past the outline. fw: where it melts into the panel, as wide as the panel has room for: no fade across the middle of a poster while a unit opens or folds) */
   gfx_opacity_push(pa); hit_add(ux, cy, uw, uh, card_focus, NULL, ri, ci);
@@ -1995,8 +1999,8 @@ static void uf_unit(Board *b, Row *r, int ri, int ci, float cy, int active) {
         if (nl > 1) { text_draw_wrapped(v->name, tx, cy + 126 - 52 * 1.1f, 470, 2, px, 800, WHITE_A(255), -1.2f, al, px * 1.1f); nx = px * 1.1f * 2 - 52 * 1.1f; } else text_draw(v->name, tx, cy + 126 - px * 1.1f, px, 800, WHITE_A(255), -1.2f, 470, al); }
       else { float kb = 126 - head_h(b, 470, 80, 52) - 12; if (kb > 56) kb = 56; if (b->kickU[0]) text_draw(b->kickU, tx, cy + kb - BL(22), 22, 700, WHITE_A(190), 2.0f, 470, al); head_draw(b, tx, cy + 126, 470, 80, 52, 1, 1); } /* (on 56, higher over a tall logo) */
       facts_draw(b, &hl->mpL, tx, cy + 174 + nx - BL(24), 24, WHITE_A(225), 470, 0);
-      if (all) { int tot = 0, nc = live_catalogs(); for (int c = 0; c < nc; c++) { int n = live_catalog(c, NULL, NULL); if (n > 0) tot += n; } /* All channels: what it is and what is in it, where a title's description stands */
-        int dn = text_wrap_count(T("All your live add-ons, in one place."), 470, 2, 22, 400, 0); text_draw_wrapped(T("All your live add-ons, in one place."), tx, cy + 194 - 4, 470, 2, 22, 400, WHITE_A(205), 0, al, 28);
+      if (all) { int tot = 0, nc = sports_all_id(it->id) ? live_catalogs_sports() : live_catalogs(); for (int c = 0; c < nc; c++) { int n = sports_all_id(it->id) ? live_catalog_sports(c, NULL, NULL) : live_catalog(c, NULL, NULL); if (n > 0) tot += n; } /* All channels: what it is and what is in it, where a title's description stands */
+        int dn = text_wrap_count(T(sports_all_id(it->id) ? "All your sports channels, in one place." : "All your live add-ons, in one place."), 470, 2, 22, 400, 0); text_draw_wrapped(T(sports_all_id(it->id) ? "All your sports channels, in one place." : "All your live add-ons, in one place."), tx, cy + 194 - 4, 470, 2, 22, 400, WHITE_A(205), 0, al, 28);
         if (tot > 0) { char nb[16], cb[16], line[160]; snprintf(nb, sizeof nb, "%d", tot); snprintf(cb, sizeof cb, "%d", nc); snprintf(line, sizeof line, "%s  \xc2\xb7  %s", T1("{n} channels", "n", nb), nc == 1 ? T("1 catalog") : T1("{n} catalogs", "n", cb)); text_draw(line, tx, cy + 194 - 4 + (dn > 0 ? dn : 1) * 28 + 12, 22, 500, WHITE_A(160), 0, 470, al); } }
       int pl = play_pill(b);
       float pTop = 360 - 20 - play_h(24); int mxl = pl ? (int)((pTop - 16 - 190) / 28) : 4; if (mxl > 4) mxl = 4; if (mxl < 1) mxl = 1;
@@ -2029,7 +2033,7 @@ static void uf_row_draw(Board *b, Row *r, int ri, float y, int near, float rowA)
       if (tile > 0) { gfx_opacity_push(tile); uf_wide_card(&r->items.items[i], cp, X, cy, cw, ch); gfx_opacity_pop(); } }
     else { if (tile < 1) { if (tile > 0) gfx_opacity_push(1 - tile); ufNameK = 1 - sstep(0, 0.3f, u); card_at(r, &r->items.items[i], cp, X, cy, cw, cw, !hold && near, 0, 0); ufNameK = 1; if (tile > 0) gfx_opacity_pop(); } /* (a live row: the badge, its side the card's width; handing over to the tile as the row grows) */
       if (tile > 0) { const Item *ti = &r->items.items[i]; float tw = UF_SW * RK(r), th = UF_SH * RK(r), ts = ch / th, rr = cw / 2 + (CARD_R - cw / 2) * tile; gfx_opacity_push(tile);
-        if (!strcmp(ti->id, LIVE_ALL_ID)) livewall_card(X, cy, cw, ch, rr, -1); /* (no edge of its own: the focus ring is the one outline) */
+        if (live_all_id(ti->id)) livewall_card(X, cy, cw, ch, rr, -1); /* (no edge of its own: the focus ring is the one outline) */
         else { gfx_rrect(X, cy, cw, ch, rr, RGB(0x1c, 0x1f, 0x28)); gfx_rrect_v(X, cy, cw, ch * 0.6f, rr, WHITE_A(10), WHITE_A(0)); gfx_scale_push(ts, ts, X + cw / 2, cy); live_tile(ti, X + cw / 2 - tw / 2, cy, tw, th, 3); gfx_scale_pop(); }
         gfx_opacity_pop(); } } /* (the tile's box at the card's size with the outline's own corner; its logo and name made at the tile's full size, scaled evenly: never squeezed while the row grows, one picture of each whatever the growth) */
     if (ea < 1) gfx_opacity_pop();

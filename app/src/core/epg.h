@@ -1,23 +1,19 @@
-/* EPG: the TV guide for the IPTV channels (XMLTV).
-   - Where the guide comes from (core/iptv.c decides): the M3U header's own link (x-tvg-url / url-tvg), the link
-     the viewer typed on the phone page (it wins), or <server>/xmltv.php?username=..&password=.. for Xtream.
+/* EPG: the TV guide for the iptv-org channels (XMLTV).
+   - Where the guide comes from (core/iptv.c decides): the M3U header's own guide link (x-tvg-url / url-tvg); the
+     GMKtec box serves one cached US guide (epg.kanya.io), the guide the iptv-org playlist names.
    - Loading (on a thread of its own, started by the main thread from epg_tick): each link is fetched, gunzipped
      when it is a .gz body, and streamed through a small XMLTV reader: only <programme> elements whose channel is
-     one of our channels' tvg-id / epg_channel_id are kept (start, stop, title), sorted by start time. A guide
-     channel id is taken as it is first; when no playlist id is equal to it, loose forms are tried too (lower
-     case, letters and digits only, no trailing country part and no trailing HD/SD mark), so Free-TV's
-     "BBCOne.uk" finds epgshare's "BBC.One.HD.uk"; an id of another country (when both have one) is never
-     paired with it. The loose form also allows a number after the country part (epgshare's "us2" files) and
-     leaves out filler words after the name (TV, Live, Stream, National, Channel, Network, Official, Television).
-   - A numbered epgshare link that answers 404 (US1 is now US2) is tried once more with its next number.
+     one of our channels' tvg-id are kept (start, stop, title), sorted by start time. A guide channel id is taken
+     as it is; failing that, the "@SD" / "@HD" feed mark after the name is left off on both sides (the same
+     channel's feed tag can differ between the guide and the playlist). Nothing looser is paired.
    - The guide lives in memory only: programmes from 6 hours ago to 5 days ahead, up to 300 per channel and
-     80000 in all. epg_reset (playlist changed or removed) drops it. */
+     80000 in all. epg_reset (playlist gone) drops it. */
 #ifndef SB_EPG_H
 #define SB_EPG_H
 #include <stddef.h>
 
 #define EPG_TITLE 80      /* a programme's title kept */
-#define EPG_IDMAX 80      /* an XMLTV channel id kept (tvg-id, epg_channel_id) */
+#define EPG_IDMAX 80      /* an XMLTV channel id kept (tvg-id) */
 #define EPG_URLMAX 1200   /* a guide link */
 #define EPG_MAXURL 6      /* guide links taken from one playlist's header */
 

@@ -29,6 +29,4 @@ void qrcard_show_tmdb(void (*onClose)(int hasKey, void *ud), void *ud);
 void qrcard_show_trakt(void (*onClose)(int hasKey, void *ud), void *ud);
 /* Settings > Playback > Torrent server: its page (this device only) */
 void qrcard_show_tserver(void (*onClose)(void *ud), void *ud);
-/* Settings > Live TV: the IPTV playlist page (an M3U link or an Xtream login) */
-void qrcard_show_iptv(void (*onClose)(void *ud), void *ud);
 #endif

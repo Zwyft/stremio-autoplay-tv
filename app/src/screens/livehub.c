@@ -58,7 +58,7 @@ static void fmt_hm(char *out, size_t cap, long long t);
 
 typedef struct { char name[96]; const LiveCh **p; LiveCh *own; int n; } Tab; /* p: the tab's channels (pointing at the catalogs', or at own: the pinned and recent ones) */
 static struct {
-  int open, inPlayer, zone; /* zone 0 the grid, 1 the tabs */ Tab tab[MAXTAB]; int ntab, cur, idx; double focusAt, openAt; int tunedFor; char playing[SB_ID];
+  int open, inPlayer, zone, sports; /* zone 0 the grid, 1 the tabs; sports: the Sports section's hub (Nuvio catalogs) */ Tab tab[MAXTAB]; int ntab, cur, idx; double focusAt, openAt; int tunedFor; char playing[SB_ID];
   int liveN; Tween a, gridY, tabX, ring; Timer1 swap; double introAt; /* introAt: the switch-on, opened from Home */ int okDown, holdFired; double okAt; /* over the picture: OK held on a channel (the player's keys come here) */ int ptrHold; float tabPx[MAXTAB], tabW[MAXTAB]; int partial; Tween selX, selW; int selSet; int leaving; double leaveAt; /* leaving: a channel picked from Home, the hub stays until the player's art covers it */ /* sel: the chosen tab's pill, gliding */
 } H;
 /* each tile's colours, from its logo (once it is in) */
@@ -83,6 +83,9 @@ static float tint_k(const char *url) { if (!url || !*url) return 1; unsigned h =
 static uint32_t name_hue(const char *n, float light) { unsigned h = 2166136261u; for (const char *p = n; p && *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
   static const uint32_t P[8] = { 0xff5b3f8cu, 0xff2f5d8au, 0xff2c7a6bu, 0xff8a4b2fu, 0xff7a2f55u, 0xff3f6f3au, 0xff6b3f8au, 0xff8a6b2fu }; return col_mix(P[h & 7] | 0xff000000u, 0xff0c0b11u, 1 - light); }
 static const char *art_of(const LiveCh *it) { return it->poster[0] ? it->poster : it->logo; } /* (its own picture: the poster; the logo only when it has none) */
+/* the catalogs of the open hub's section: Live TV (iptv-org countries) or Sports (the sports addon) */
+static int cat_count(void) { return H.sports ? live_catalogs_sports() : live_catalogs(); }
+static int cat_at(int c, const char **tt, const LiveCh **ch) { return H.sports ? live_catalog_sports(c, tt, ch) : live_catalog(c, tt, ch); }
 
 /* ---- the tabs ---- */
 static void tab_free(Tab *t) { free(t->p); free(t->own); memset(t, 0, sizeof *t); }
@@ -97,13 +100,13 @@ static const char *short_name(const char *t, char *buf, size_t cap) { /* "TvVoo 
 static void build(void) {
   char keepTab[96] = "", keepId[SB_ID] = ""; if (H.ntab && H.cur < H.ntab) { snprintf(keepTab, sizeof keepTab, "%s", H.tab[H.cur].name); if (H.idx < H.tab[H.cur].n) snprintf(keepId, sizeof keepId, "%s", H.tab[H.cur].p[H.idx]->id); }
   for (int i = 0; i < H.ntab; i++) tab_free(&H.tab[i]); H.ntab = 0;
-  int tot = 0; for (int c = 0; c < live_catalogs(); c++) { int n = live_catalog(c, NULL, NULL); if (n > 0) tot += n; }
+  int tot = 0, nc = cat_count(); for (int c = 0; c < nc; c++) { int n = cat_at(c, NULL, NULL); if (n > 0) tot += n; }
   Tab *all = tab_new(T("All channels"), tot); /* every catalog's channels, catalog after catalog (pointers: nothing copied) */
-  if (all) for (int c = 0; c < live_catalogs(); c++) { const LiveCh *ch; int n = live_catalog(c, NULL, &ch); for (int i = 0; i < n; i++) all->p[all->n++] = &ch[i]; }
+  if (all) for (int c = 0; c < nc; c++) { const LiveCh *ch; int n = cat_at(c, NULL, &ch); for (int i = 0; i < n; i++) all->p[all->n++] = &ch[i]; }
   int allAt = all ? H.ntab - 1 : -1;
-  ItemList p; if (live_pins(&p)) tab_items(T("Favorites"), &p); itemlist_clear(&p);
-  ItemList r; if (live_recent(&r)) tab_items(T("Recent"), &r); itemlist_clear(&r);
-  for (int c = 0; c < live_catalogs(); c++) { const char *tt; const LiveCh *ch; char b[96]; int n = live_catalog(c, &tt, &ch); if (n <= 0) continue; Tab *t = tab_new(short_name(tt, b, sizeof b), n); if (t) for (int i = 0; i < n; i++) t->p[t->n++] = &ch[i]; }
+  ItemList p; if (live_pins_scope(&p, H.sports)) tab_items(T("Favorites"), &p); itemlist_clear(&p);
+  ItemList r; if (live_recent_scope(&r, H.sports)) tab_items(T("Recent"), &r); itemlist_clear(&r);
+  for (int c = 0; c < nc; c++) { const char *tt; const LiveCh *ch; char b[96]; int n = cat_at(c, &tt, &ch); if (n <= 0) continue; Tab *t = tab_new(short_name(tt, b, sizeof b), n); if (t) for (int i = 0; i < n; i++) t->p[t->n++] = &ch[i]; }
   if (allAt >= 0 && H.tab[allAt].n > 1) { Tab *az = tab_new("A–Z", H.tab[allAt].n); if (az) { memcpy(az->p, H.tab[allAt].p, sizeof(LiveCh *) * (size_t)H.tab[allAt].n); az->n = H.tab[allAt].n; qsort(az->p, (size_t)az->n, sizeof(LiveCh *), cmp_name); } }
   H.liveN = tot;
   H.cur = 0; H.idx = 0; for (int i = 0; i < H.ntab; i++) if (keepTab[0] && !strcmp(H.tab[i].name, keepTab)) H.cur = i;
@@ -128,14 +131,14 @@ static void preview_place(int on) {
   if (on) video_set_window(PX, PY, PW, PH);
   else { extern void player_reapply_window(void); player_reapply_window(); }
 }
-void hub_open(int inPlayer, const char *playingId) {
-  H.leaving = 0; live_refresh(0); memset(&H.tabPx, 0, sizeof H.tabPx); H.open = 1; H.inPlayer = inPlayer; H.zone = 0; H.ptrHold = 0; H.openAt = app_now(); H.tunedFor = -1;
+void hub_open(int inPlayer, const char *playingId, int sports) {
+  H.leaving = 0; live_refresh(0); memset(&H.tabPx, 0, sizeof H.tabPx); H.open = 1; H.inPlayer = inPlayer; H.sports = sports ? 1 : 0; H.zone = 0; H.ptrHold = 0; H.openAt = app_now(); H.tunedFor = -1;
   snprintf(H.playing, sizeof H.playing, "%s", playingId ? playingId : ""); build(); H.focusAt = app_now();
   tween_set(&H.a, 0); tween_to(&H.a, 1, 0.32f, EASE_CSS_EASEOUT); tween_set(&H.gridY, 0); tween_set(&H.tabX, 0); timer_start(&H.swap, 0.6f);
   H.partial = 0; H.selSet = 0; /* (over a channel: its picture stays full screen behind the hub) */ H.introAt = inPlayer ? 0 : app_now();
   if (!inPlayer) { over.key = over_key; over.focused = over_focused; over.open = over_open; extern void hub_over_tick(float); extern void hub_over_draw(void); over.tick = hub_over_tick; over.draw = hub_over_draw; app_overlay = &over; }
   if (!inPlayer) app_pace_again(); /* (the TV's rate may have changed with the last video) */
-  sound_play(SND_TOGGLE); fprintf(stderr, "[hub] open (%s): %d tabs, %d channels\n", inPlayer ? "over a channel" : "from Home", H.ntab, H.ntab ? H.tab[0].n : 0);
+  sound_play(SND_TOGGLE); fprintf(stderr, "[hub] open (%s, %s): %d tabs, %d channels\n", inPlayer ? "over a channel" : "from Home", H.sports ? "Sports" : "Live TV", H.ntab, H.ntab ? H.tab[0].n : 0);
 }
 void hub_close(void) {
   if (!H.open) return; H.open = 0; G.on = 0; preview_place(0); tween_to(&H.a, 0, 0.34f, EASE_CSS_EASE); /* (it sinks a little as it fades: hub_draw_body) */
@@ -169,9 +172,7 @@ static void watch(void) {
 int hub_key(int k) {
   if (!H.open) return 0; const Tab *tb = cur_tab(); int n = tb ? tb->n : 0;
   if (G.on) return guide_key(k); /* (the TV guide is over the hub: all keys are its own until Back) */
-  if (k == K_BLUE) { /* the TV guide */
-    if (epg_channels() <= 0) { toast(T(epg_state() == 1 ? "The TV guide is still loading…" : "No TV guide for this playlist"), 1800, NULL); return 1; }
-    if (n) { sound_play(SND_TOGGLE); guide_open(); } return 1; }
+  if (k == K_BLUE) { hub_guide(); return 1; } /* the TV guide (Live TV's iptv-org channels; Sports has none) */
 
   if (k == K_BACK && H.zone == 0 && H.ntab) { H.zone = 1; H.okDown = 0; sound_focus(); return 1; } /* Back on the channels: up to the catalogs first */
   if (k == K_BACK || (k == K_YELLOW && H.inPlayer)) { hub_close(); return 1; } /* (on the catalogs: away; the yellow key brought it over the picture: it takes it away too) */
@@ -203,7 +204,7 @@ void hub_tick(float dt) {
   if (H.leaving && lpk_can_return(H.tab[H.cur].n > H.idx ? H.tab[H.cur].p[H.idx]->id : "")) H.leaving = 0; /* grown from its preview: the hub stays under it, its box to come back to */
   if (H.leaving && player_open() && (player_art_full() || app_now() - H.leaveAt > 3)) { H.leaving = 0; } /* covered by the player: it stays under it, so Back from the channel comes back here */
   else if (H.leaving && !player_open() && app_now() - H.leaveAt > 0.4) { H.leaving = 0; H.a.v = 0; tween_set(&H.a, 0); hub_close(); return; } /* (the channel did not open: gone, as before) */
-  { int tot = 0; for (int c = 0; c < live_catalogs(); c++) { int n = live_catalog(c, NULL, NULL); if (n > 0) tot += n; } if (tot != H.liveN) build(); } /* the catalogs came in */
+  { int tot = 0, nc = cat_count(); for (int c = 0; c < nc; c++) { int n = cat_at(c, NULL, NULL); if (n > 0) tot += n; } if (tot != H.liveN) build(); } /* the catalogs came in */
   int row = H.idx / COLS; if (!H.ptrHold) tween_to(&H.gridY, -row * PITCH, 0.28f, EASE_ROW); /* the focused row right under the pills (the one above gone, never half under them) */
   { const LiveCh *f = focused(); if (H.inPlayer && f && H.zone == 0 && strcmp(f->id, H.playing) && !live_reach(f->id) && app_now() - H.focusAt > 0.6 && !live_card()->tuning) { Item it; live_item(f, &it); live_peek(&it); } }
   /* (over a channel: OK switches to another; from Home: the preview box plays the focused one, see hub_draw_body) */
@@ -438,6 +439,12 @@ static void guide_open(void) {
   long long now = (long long)time(NULL);
   G.on = 1; G.row = H.idx; G.t = now; G.anchor = (now / 1800) * 1800 - 1800; G.pi = -1; guide_pick(); G.sc = G.scTo; G.at = app_now();
   fprintf(stderr, "[hub] guide open: row %d, programme %d\n", G.row, G.pi);
+}
+int hub_guide(void) { /* the TV guide: the blue key in the hub, or the Guide button in the player's controls (no colour key needed) */
+  if (!H.open) return 0;
+  if (H.sports || epg_channels() <= 0) { toast(T(H.sports || epg_state() != 1 ? "No TV guide for this playlist" : "The TV guide is still loading…"), 1800, NULL); return 0; }
+  const Tab *t = cur_tab(); if (!t || !t->n) return 0;
+  sound_play(SND_TOGGLE); guide_open(); return 1;
 }
 static int guide_key(int k) {
   const Tab *t = cur_tab(); int nch = t ? t->n : 0;

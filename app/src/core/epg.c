@@ -52,74 +52,39 @@ static EChan *edata_get(EData *d, const char *id) {
 }
 
 /* ---- the channel ids we want (a hash set of the playlist's ids) --------------------------------- */
-/* A guide channel id is first taken as it is. If it is not equal to a playlist id, ids are also compared in
-   a loose form: lower case, letters and digits only, with a trailing country part (".uk") and a trailing
-   HD/SD mark ("HD", "FHD", "UHD", "SD", "4K") left out, so Free-TV's "BBCOne.uk" finds epgshare's
-   "BBC.One.HD.uk" and "Channel5.uk" finds "Channel.5.HD.uk". The loose form leaves the country part out,
-   so a match on it also needs the same country part on both sides (when both have one): a ".uk" channel is
-   never given the programmes of a same-named channel of another country (epgshare's "BBC.News.kr").
-   Two more things the loose form allows, for lists whose ids are older than the guide's: the country part
-   may carry a number (epgshare's US2 file writes "Cheddar.us2" for "Cheddar.us"), and words that guides
-   put after the channel's name ("TV", "Live", "Stream", "National", "Channel", "Network", "Official",
-   "Television") are left out on both sides ("CBS.News.National.Stream.us2" for "CBSNews.us"), as long as
-   3 letters of the name stay. */
-/* the country part at the end of an id: 2-3 letters and maybe a number ("uk", "us", "us2"). Returns the
-   number of letters ("us2" -> 2) and puts the dot before it in *dot; 0 when the id has none. */
-static int cc_part(const char *b, const char **dot) {
-  const char *d = strrchr(b, '.'); if (!d || d == b) return 0; const char *u = d + 1; int nl = 0;
-  while (nl < 3 && isalpha((unsigned char)u[nl])) nl++;
-  if (nl < 2 || (u[nl] && !(isdigit((unsigned char)u[nl]) && !u[nl + 1]))) return 0;
-  if (dot) *dot = d; return nl;
-}
-/* the country part of an id in letters: "BBCOne.uk" -> "uk", "Cheddar.us2" -> "us"; "" when it has none */
-static void id_cc(const char *s, char *out, size_t cap) {
-  out[0] = 0; char b[EPG_IDMAX]; size_t n = strcspn(s, "@"); if (n >= sizeof b) n = sizeof b - 1; memcpy(b, s, n); b[n] = 0;
-  const char *d = NULL; int nl = cc_part(b, &d); if (!nl || (size_t)nl + 1 > cap) return;
-  for (int i = 0; i < nl; i++) out[i] = d[1 + i]; out[nl] = 0;
-}
-static void id_key(const char *s, char *out, size_t cap, int loose) {
+/* A guide channel id is first taken as it is. Failing that, ids are compared without the "@SD" / "@HD" feed
+   mark after the name (lower case, letters and digits only): the iptv-org guide and playlist both write
+   "00sReplay.us@SD", and a feed whose tag differs still finds its programmes. Nothing looser is paired. */
+static void id_key(const char *s, char *out, size_t cap) {
   char b[EPG_IDMAX]; size_t n = strcspn(s, "@"); if (n >= sizeof b) n = sizeof b - 1; memcpy(b, s, n); b[n] = 0;
-  if (loose) { const char *d = NULL; if (cc_part(b, &d)) b[d - b] = 0; }
   size_t o = 0; for (const char *p = b; *p && o + 1 < cap; p++) if (isalnum((unsigned char)*p)) out[o++] = (char)tolower((unsigned char)*p);
   out[o] = 0;
-  if (loose) {
-    static const char *mk[] = { "fhd", "uhd", "hd", "sd", "4k" }; for (int i = 0; i < 5; i++) { size_t ml = strlen(mk[i]);
-      if (o >= ml + 3 && !strcmp(out + o - ml, mk[i])) { o -= ml; out[o] = 0; break; } }
-    static const char *fw[] = { "television", "national", "official", "channel", "network", "stream", "live", "tv" };
-    for (int cut = 1; cut; ) { cut = 0; for (int i = 0; i < 8; i++) { size_t fl = strlen(fw[i]);
-      if (o > fl + 2 && !strcmp(out + o - fl, fw[i])) { o -= fl; out[o] = 0; cut = 1; break; } } }
-  }
 }
-typedef struct { char (*ids)[EPG_IDMAX]; int *ht, *hn, *hc; int htcap; } WSet; /* hashes of: the id, its loose forms (without country, without HD mark) */
-static void wset_free(WSet *w) { free(w->ht); free(w->hn); free(w->hc); memset(w, 0, sizeof *w); }
+typedef struct { char (*ids)[EPG_IDMAX]; int *ht, *hk; int htcap; } WSet; /* hashes of: the id, its form without the feed mark */
+static void wset_free(WSet *w) { free(w->ht); free(w->hk); memset(w, 0, sizeof *w); }
 static int wset_init(WSet *w, char (*ids)[EPG_IDMAX], int n) {
   memset(w, 0, sizeof *w); int cap = 16; while (cap < n * 2) cap *= 2;
-  w->ht = calloc((size_t)cap, sizeof(int)); w->hn = calloc((size_t)cap, sizeof(int)); w->hc = calloc((size_t)cap, sizeof(int));
-  if (!w->ht || !w->hn || !w->hc) { wset_free(w); return 0; }
+  w->ht = calloc((size_t)cap, sizeof(int)); w->hk = calloc((size_t)cap, sizeof(int));
+  if (!w->ht || !w->hk) { wset_free(w); return 0; }
   w->ids = ids; w->htcap = cap;
   for (int i = 0; i < n; i++) { if (!ids[i][0]) continue; int s = (int)(fnv(ids[i]) & (unsigned)(cap - 1));
     while (w->ht[s]) { if (!strcmp(ids[w->ht[s] - 1], ids[i])) { s = -1; break; } s = (s + 1) & (cap - 1); }
     if (s >= 0) w->ht[s] = i + 1;
-    for (int l = 0; l < 2; l++) { char k[EPG_IDMAX]; id_key(ids[i], k, sizeof k, l); if (!k[0]) continue; int *t = l ? w->hc : w->hn;
-      int q = (int)(fnv(k) & (unsigned)(cap - 1)); int dup = 0;
-      while (t[q]) { char k2[EPG_IDMAX]; id_key(w->ids[t[q] - 1], k2, sizeof k2, l); if (!strcmp(k, k2)) { dup = 1; break; } q = (q + 1) & (cap - 1); }
-      if (!dup) t[q] = i + 1; } }
+    char k[EPG_IDMAX]; id_key(ids[i], k, sizeof k); if (!k[0]) continue;
+    int q = (int)(fnv(k) & (unsigned)(cap - 1)); int dup = 0;
+    while (w->hk[q]) { char k2[EPG_IDMAX]; id_key(w->ids[w->hk[q] - 1], k2, sizeof k2); if (!strcmp(k, k2)) { dup = 1; break; } q = (q + 1) & (cap - 1); }
+    if (!dup) w->hk[q] = i + 1; }
   return 1;
 }
 /* the playlist's own id that this guide channel id belongs to (NULL when none) */
 static const char *wset_find(WSet *w, const char *id) {
   int s = (int)(fnv(id) & (unsigned)(w->htcap - 1));
   while (w->ht[s]) { if (!strcmp(w->ids[w->ht[s] - 1], id)) return w->ids[w->ht[s] - 1]; s = (s + 1) & (w->htcap - 1); }
-  for (int l = 0; l < 2; l++) { char k[EPG_IDMAX]; id_key(id, k, sizeof k, l);
-    if (!k[0] || (l && strlen(k) < 3)) continue; /* (very short loose keys would pair up channels that are not the same) */
-    int *t = l ? w->hc : w->hn; s = (int)(fnv(k) & (unsigned)(w->htcap - 1));
-    while (t[s]) { int ix = t[s] - 1; char k2[EPG_IDMAX]; id_key(w->ids[ix], k2, sizeof k2, l);
-      if (!strcmp(k, k2)) {
-        if (l) { /* (k leaves the country part out: the two ids must not be of two different countries) */
-          char ca[4], cb[4]; id_cc(id, ca, sizeof ca); id_cc(w->ids[ix], cb, sizeof cb);
-          if (ca[0] && cb[0] && strcasecmp(ca, cb)) { s = (s + 1) & (w->htcap - 1); continue; } }
-        return w->ids[ix]; }
-      s = (s + 1) & (w->htcap - 1); } }
+  char k[EPG_IDMAX]; id_key(id, k, sizeof k); if (!k[0]) return NULL;
+  s = (int)(fnv(k) & (unsigned)(w->htcap - 1));
+  while (w->hk[s]) { int ix = w->hk[s] - 1; char k2[EPG_IDMAX]; id_key(w->ids[ix], k2, sizeof k2);
+    if (!strcmp(k, k2)) return w->ids[ix];
+    s = (s + 1) & (w->htcap - 1); }
   return NULL;
 }
 
@@ -138,7 +103,7 @@ static int p_attr(const char *s, const char *end, const char *key, char *out, si
     if (strncmp(p, key, kl) || (p != s && !isspace((unsigned char)p[-1]))) continue;
     const char *q = p + kl; while (q < end && isspace((unsigned char)*q)) q++;
     if (q >= end || *q != '=') continue; q++; while (q < end && isspace((unsigned char)*q)) q++;
-    if (q >= end || (*q != '"' && *q != '\'')) continue;
+    if (q >= end || (*q != '\"' && *q != '\'')) continue;
     char qt = *q++; const char *e = memchr(q, qt, (size_t)(end - q)); if (!e) return 0;
     size_t n = (size_t)(e - q); if (n >= cap) n = cap - 1; memcpy(out, q, n); out[n] = 0; return 1; }
   return 0;
@@ -260,19 +225,6 @@ static void p_body(Parse *P, const unsigned char *body, size_t len, unsigned lon
 
 /* ---- loading (a thread of its own) --------------------------------------------------------------- */
 static int cmp_prog(const void *a, const void *b) { const EpgProg *x = a, *y = b; return x->s < y->s ? -1 : x->s > y->s ? 1 : x->e < y->e ? -1 : x->e > y->e ? 1 : 0; }
-/* epgshare renames a country file now and then (US1 -> US2, CA1 -> CA2). When one of its numbered links answers
-   404, the next number of the same file name is tried once. */
-static const char *epg_base(const char *url) { const char *s = strrchr(url, '/'); return s ? s + 1 : url; }
-static int epg_next_name(const char *url, char *out, size_t cap) {
-  if (strncasecmp(url, "https://epgshare01.online/", 26) && strncasecmp(url, "http://epgshare01.online/", 25)) return 0;
-  const char *fn = epg_base(url); if (strncasecmp(fn, "epg_ripper_", 11)) return 0;
-  size_t ul = strlen(url), xl = 7; if (ul < xl + 12 || strcasecmp(url + ul - xl, ".xml.gz")) return 0; /* (".xml.gz") */
-  const char *d = url + ul - xl; if (!isdigit((unsigned char)d[-1]) || d[-1] == '9') return 0;
-  if (d - 1 > fn && isdigit((unsigned char)d[-2])) return 0; /* (one digit only) */
-  size_t pre = (size_t)(d - 1 - url); if (pre + 1 + xl + 1 > cap) return 0; /* (up to the digit before ".xml.gz") */
-  memcpy(out, url, pre); out[pre] = (char)(d[-1] + 1); memcpy(out + pre + 1, ".xml.gz", xl + 1);
-  return 1;
-}
 static void *epg_main(void *arg) {
   EJob *j = arg; unsigned my = j->tok; EData *d = calloc(1, sizeof *d);
   int st = 3, nch = 0, nprog = 0;
@@ -283,9 +235,6 @@ static void *epg_main(void *arg) {
       if (P.total >= EPG_TOTAL) break;
       pthread_mutex_lock(&mu); int stale = my != tok; pthread_mutex_unlock(&mu); if (stale) goto out;
       size_t blen = 0; int status = 0; unsigned char *body = net_fetch_max(j->urls[u], (size_t)EPG_MAXBODY, &blen, &status, 60000);
-      if (!body && status == 404) { char alt[EPG_URLMAX]; /* (a numbered epgshare file that is gone: try the next number) */
-        if (epg_next_name(j->urls[u], alt, sizeof alt)) { fprintf(stderr, "[epg] guide %d/%d: %s is gone (HTTP 404), trying %s\n", u + 1, j->nurls, epg_base(j->urls[u]), epg_base(alt));
-          status = 0; blen = 0; body = net_fetch_max(alt, (size_t)EPG_MAXBODY, &blen, &status, 60000); } }
       fprintf(stderr, "[epg] guide %d/%d: %s (%d bytes, HTTP %d)\n", u + 1, j->nurls, body ? "fetched" : status ? "failed" : "no answer or too big", body ? (int)blen : 0, status);
       if (body && blen) { down += blen; p_body(&P, body, blen, &fed); } /* (each link in turn: the same channels are added to) */
       free(body); } }

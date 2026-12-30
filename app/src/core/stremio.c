@@ -166,6 +166,14 @@ static void def_set(CatalogDef *d, const char *title, const char *type, const ch
   memset(d, 0, sizeof *d); copy_str(d->title, sizeof d->title, title); copy_str(d->type, sizeof d->type, type); copy_str(d->path, sizeof d->path, path);
   copy_str(d->extra, sizeof d->extra, extra ? extra : ""); d->skip = skip; copy_str(d->key, sizeof d->key, key); def_url(d);
 }
+/* the Nuvio live sports addon (NuvioPlusIPTV / nuvio-live-sports): its live catalogs are the Sports section */
+static int addon_is_sports(const cJSON *ad) {
+  const cJSON *m = js_obj(ad, "manifest");
+  const char *id = js_str(m, "id", ""), *nm = js_str(m, "name", ""), *tu = js_str(ad, "transportUrl", "");
+  return (id[0] && (strcasestr(id, "nuvio") || strcasestr(id, "live-sport") || strcasestr(id, "livesport")))
+      || (nm[0] && (strcasestr(nm, "nuvio") || strcasestr(nm, "live sports")))
+      || (tu[0] && (strcasestr(tu, "nuvio") || strcasestr(tu, "live-sport") || strcasestr(tu, "livesport")));
+}
 /* every installed catalog a board can show, in addon order (as the official board): one asked with nothing chosen,
    or with the first option of each required property (Cinemeta's "year" with this year); never one that needs a
    search or a list of ids. from: how many to pass over first */
@@ -180,7 +188,7 @@ static int board_defs(CatalogDef *out, int max, int from) {
           for (int q = 0; q < 3; q++) { for (const char *c = parts[q]; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211ull; h = (h ^ 0x1f) * 1099511628211ull; }
           snprintf(key, sizeof key, "h%016llx", h); }
         addon_urlenc(ctype, te, sizeof te); addon_urlenc(cid, ie, sizeof ie); snprintf(path, sizeof path, "%s/catalog/%s/%s", base, te, ie);
-        def_set(d, title, ctype, path, ex, addon_cat_extra(cat, "skip", NULL, NULL, NULL), key); def_q(d, aq); snprintf(d->okey, sizeof d->okey, "a%d_%d", ai, ci); }
+        def_set(d, title, ctype, path, ex, addon_cat_extra(cat, "skip", NULL, NULL, NULL), key); def_q(d, aq); snprintf(d->okey, sizeof d->okey, "a%d_%d", ai, ci); d->sports = addon_is_sports(ad); }
       ci++; }
     ai++; }
   return n;

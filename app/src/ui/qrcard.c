@@ -10,7 +10,6 @@
 #include "core/hit.h"
 #include "core/i18n.h"
 #include "core/httpd.h"
-#include "core/iptv.h"
 #include "core/tmdb.h"
 #include "core/trakt.h"
 #include <stdio.h>
@@ -145,9 +144,3 @@ void qrcard_show_trakt(void (*onClose)(int hasKey, void *ud), void *ud) {
   o.onClose = trakt_closed;
   qrcard_show(&o); tk.cb = onClose; tk.ud = ud; tk.gen = trakt_generation();
 }
-/* Settings > Live TV: the phone page to add an IPTV playlist; the card goes once the playlist is saved */
-static unsigned ipGen0; static int ip_check(void *ud) { (void)ud; return iptv_cfg_gen() != ipGen0; }
-void qrcard_show_iptv(void (*onClose)(void *ud), void *ud) {
-  iptv_init(); char url[600]; httpd_url("/iptv", url, sizeof url); ipGen0 = iptv_cfg_gen();
-  QrCardOpts o; memset(&o, 0, sizeof o); o.title = T("IPTV playlist"); o.sub = T("Scan with your phone and paste an M3U link or an Xtream login. Its channels show on the Live TV page"); o.url = url;
-  o.check = ip_check; o.doneTitle = T("Playlist saved"); o.doneSub = T("The channels load into Live TV"); o.doneHold = 1.4f; o.onClose = onClose; o.ud = ud; qrcard_show(&o); }
