@@ -163,7 +163,7 @@ Repository layout: `app/` is the Stremio Origin Android TV source with this fork
 
 ## IPTV cache workflow
 
-`.github/workflows/iptv-cache.yml` runs every day at 05:41 UTC and on demand (Actions tab › IPTV cache › Run workflow): `python3 box/iptv-org/update.py` on the Ubuntu runner with `IPTV_GUIDE_URL` set to the published guide asset, then `python3 box/iptv-org/publish.py` with the workflow's own token (`permissions: contents: write`) to replace the assets of the `iptv-cache` prerelease. It needs no repository secrets.
+`.github/workflows/iptv-cache.yml` runs every day at 05:41 UTC and on demand (Actions tab › IPTV cache › Run workflow): `python3 box/iptv-org/update.py` on the Ubuntu runner with `IPTV_GUIDE_URL` set to the published guide asset, then `python3 box/iptv-org/publish.py` with the workflow's own token (`permissions: contents: write`) to replace the assets of the `iptv-cache` prerelease. The update step sets `IPTV_REQUIRE_GUIDE=1`, so a failed guide download fails it (exit 1). `publish.py` first checks that `playlist.m3u`, `us-guide.xml.gz` and `status.json` all exist (non-empty) and that `status.json` has `"guide": true`; only then does it call the API (ensure the release, delete an old asset, upload). A missing file or a failed guide stops it before any API call: the playlist and guide on GitHub stay as they are and the job fails. It needs no repository secrets.
 
 ## Upstream sync (merge new Stremio Origin versions)
 

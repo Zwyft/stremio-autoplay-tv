@@ -12,6 +12,10 @@ repository's "Latest" release stays the app release. The GitHub Action
 .github/workflows/iptv-cache.yml runs update.py (with IPTV_GUIDE_URL pointing at the published
 guide) and then this script. The token comes from $GITHUB_TOKEN, or from the stored git
 credential for github.com (the same as scripts/github_release.py).
+
+Nothing is deleted or uploaded until playlist.m3u, us-guide.xml.gz and status.json are all there
+(non-empty) and status.json says the guide is in ("guide": true): a run whose guide download
+failed stops here and leaves the playlist and guide on GitHub as they are.
 """
 import json
 import os
@@ -96,15 +100,32 @@ def ensure_release():
     return j
 
 
+def check_files():
+    """Every file must be there before any asset is deleted or uploaded (no API call is made here)."""
+    missing = []
+    for path, _ in FILES:
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            missing.append(os.path.relpath(path, HERE).replace(os.sep, "/"))
+    if missing:
+        sys.exit("missing or empty: %s; nothing was deleted or uploaded (the copy on GitHub is unchanged)" % ", ".join(missing))
+    try:
+        with open(os.path.join(HERE, "status.json"), "rb") as f:
+            status = json.load(f)
+    except Exception as e:
+        sys.exit("status.json cannot be read (%s); nothing was deleted or uploaded (the copy on GitHub is unchanged)" % e)
+    if not isinstance(status, dict) or status.get("guide") is not True:
+        sys.exit("status.json says the guide download failed (guide: %r); nothing was deleted or uploaded (the copy on GitHub is unchanged)" % (status.get("guide") if isinstance(status, dict) else None,))
+
+
 def upload(rel, path, ctype):
     name = os.path.basename(path)
+    if not os.path.isfile(path):
+        sys.exit("missing file %s; nothing was deleted or uploaded" % path)  # (never remove the old asset without the new file)
     for a in rel.get("assets", []):
         if a["name"] == name:
             st, _ = api("DELETE", "/repos/%s/releases/assets/%d" % (REPO, a["id"]))
             if st not in (204, 404):
                 sys.exit("cannot remove old asset %s: HTTP %s" % (name, st))
-    if not os.path.isfile(path):
-        sys.exit("missing file " + path)
     with open(path, "rb") as f:
         data = f.read()
     q = urllib.parse.urlencode({"name": name})
@@ -116,6 +137,7 @@ def upload(rel, path, ctype):
 
 
 def main():
+    check_files()  # (before ensure_release and every delete or upload: nothing on GitHub is touched when a file is missing)
     rel = ensure_release()
     for path, ctype in FILES:
         upload(rel, path, ctype)

@@ -25,6 +25,10 @@ of this repository, rebuilt daily by `.github/workflows/iptv-cache.yml`).
   - `https://github.com/Zwyft/stremio-autoplay-tv/releases/download/iptv-cache/us-guide.xml.gz`
   The release is a prerelease on purpose: the app's update check skips prereleases, so it never
   offers the cache as an app update and the repository's "Latest" release stays the app release.
+  Before it deletes or uploads any asset, `publish.py` checks that `current/playlist.m3u`,
+  `current/us-guide.xml.gz` and `status.json` all exist (non-empty) and that `status.json` says
+  `"guide": true`. If one is missing or the guide download failed, it stops before any API call:
+  the playlist and guide already on GitHub stay as they are and the job fails.
 - The app's Live TV (`app/src/core/iptv.h`: `IPTV_BOX_URL`, `IPTV_SRC_URL`) tries
   `http://192.168.4.40:8098/playlist.m3u` first (3.5 s: fast at home), then the public GitHub copy
   (20 s), and filters the list by the countries switched on in Settings > Live TV (US on by default).
@@ -36,8 +40,9 @@ of this repository, rebuilt daily by `.github/workflows/iptv-cache.yml`).
   (`iptv-org-cache`, port 8098).
 - GitHub (other networks): `.github/workflows/iptv-cache.yml` runs every day at 05:41 UTC and on
   demand (Actions tab > IPTV cache > Run workflow): `update.py` with `IPTV_GUIDE_URL` set to the
-  published guide asset, then `publish.py`. No secrets needed: the workflow's own token uploads
-  the assets.
+  published guide asset and `IPTV_REQUIRE_GUIDE=1` (a failed guide download fails the run with
+  exit 1 instead of publishing with the old guide), then `publish.py`. No secrets needed: the
+  workflow's own token uploads the assets.
 
 ## Install on the box
 

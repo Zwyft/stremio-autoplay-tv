@@ -10,6 +10,8 @@ The new playlist is written to a temp file, checked, and only then swapped in
 Where the playlist header's x-tvg-url points: IPTV_GUIDE_URL, or IPTV_PUBLIC_BASE +
 /guide/us.xml.gz. Defaults: the home box's LAN server. The GitHub Action .github/workflows/
 iptv-cache.yml sets IPTV_GUIDE_URL to the guide asset it publishes (release tag iptv-cache).
+IPTV_REQUIRE_GUIDE=1 makes a failed guide download fail the run (exit 1) instead of keeping the
+old guide: the workflow sets it, so nothing is published with the old guide.
 """
 import concurrent.futures
 import gzip
@@ -32,6 +34,7 @@ ENG_URL = "https://iptv-org.github.io/iptv/languages/eng.m3u"
 GUIDE_URL = "https://epg.kanya.io/us/guide.xml.gz"
 PUBLIC = os.environ.get("IPTV_PUBLIC_BASE", "http://192.168.4.40:8098")
 GUIDE_PUBLIC = os.environ.get("IPTV_GUIDE_URL", PUBLIC + "/guide/us.xml.gz")
+REQUIRE_GUIDE = os.environ.get("IPTV_REQUIRE_GUIDE", "") == "1"
 UA = "Mozilla/5.0 (StremioAutoplay iptv-org cache)"
 
 COUNTRIES = ["us", "uk", "ca", "au", "ie", "nz", "za", "sg"]
@@ -337,6 +340,9 @@ def main():
     }
     write_atomic(HERE / "status.json", json.dumps(status, indent=1).encode("utf-8"))
     log("update: done in %.1f s: %d channels %s" % (time.time() - t0, len(check), per_country))
+    if REQUIRE_GUIDE and not guide_ok:
+        log("update: the guide download failed and IPTV_REQUIRE_GUIDE is set: this run fails, nothing is published")
+        return 1
     return 0
 
 
