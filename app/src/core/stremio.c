@@ -14,6 +14,7 @@
 #include "core/json.h"
 #include "core/i18n.h"
 #include "core/addons.h"
+#include "core/angel.h"
 #include "core/live.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +55,23 @@ static void replace_in(char *s, size_t cap, const char *from, const char *to) {
 }
 
 /* ---- account ------------------------------------------------------------------------------ */
+/* the built-in Angel Studios addon (core/angel.c): its entry sits first in the addon list (its rows lead Home and
+   Discover) and stays there whatever the account's addon list brings. The account's list never holds it: on_addons
+   compares the account's addons alone. Off for a profile as any other addon (adOn_<id>). An entry saved by an older
+   build gets the manifest this build carries (its version or number of catalogs differs) */
+static int addon_is_angel(const cJSON *ad) { return !strcmp(js_str(ad, "transportUrl", ""), "builtin://angel/manifest.json"); }
+static void angel_ensure(void) {
+  cJSON *a = sb_addons(); const cJSON *ad; int found = 0, stale = 0;
+  cJSON *fresh = angel_addon_entry(); const cJSON *fm = js_obj(fresh, "manifest");
+  if (a) cJSON_ArrayForEach(ad, a) if (addon_is_angel(ad)) { const cJSON *m = js_obj(ad, "manifest"); found = 1;
+    if (!m || strcmp(js_str(m, "version", ""), js_str(fm, "version", "")) || cJSON_GetArraySize(js_arr(m, "catalogs")) != cJSON_GetArraySize(js_arr(fm, "catalogs"))) stale = 1; }
+  if (found && !stale) { cJSON_Delete(fresh); return; }
+  cJSON *n = cJSON_CreateArray(); if (!n) { cJSON_Delete(fresh); return; }
+  if (found) { cJSON_ArrayForEach(ad, a) { cJSON *d = cJSON_Duplicate(ad, 1); if (!d) continue; if (addon_is_angel(d)) { cJSON_DeleteItemFromObjectCaseSensitive(d, "manifest"); cJSON_AddItemToObject(d, "manifest", cJSON_Duplicate(fm, 1)); } cJSON_AddItemToArray(n, d); } }
+  else { cJSON_AddItemToArray(n, fresh); fresh = NULL; if (a) { const cJSON *x; cJSON_ArrayForEach(x, a) { cJSON *d = cJSON_Duplicate(x, 1); if (d) cJSON_AddItemToArray(n, d); } } }
+  if (fresh) cJSON_Delete(fresh);
+  store_set_node("addons", n);
+}
 /* the addons that make the app work with no account: Cinemeta (catalogs and titles) and Torrentio (streams) */
 static void seed_default_addons(void) {
   cJSON *cur = sb_addons(); if (cur && cJSON_GetArraySize(cur) > 0) return; /* (the user's own addons stay) */
@@ -67,7 +85,7 @@ static void seed_default_addons(void) {
   store_set_node("addons", j); store_flush();
   fprintf(stderr, "[addons] installed %d default addons (Cinemeta, Torrentio)\n", cJSON_GetArraySize(j));
 }
-int sb_init(void) { seed_default_addons(); return 1; }
+int sb_init(void) { seed_default_addons(); angel_ensure(); store_flush(); return 1; }
 const char *sb_auth_key(void) { return store_get("authKey", NULL); }
 int sb_signed_in(void) { return sb_auth_key() != NULL; }
 /* the account's session ended elsewhere (a sign-out on the phone that signed this TV in, or any logout of the same
@@ -115,7 +133,7 @@ void sb_logout(void) {
   sb_forget_local();
 }
 static unsigned adGen; static int adGenOk; /* (see addon_gen) */
-void sb_forget_local(void) { profiles_account_leave(); /* (this account's profiles parked under its id, main in use: what follows is main's and the account's) */ if (scrobble_state() != TRAKT_OFF) scrobble_unlink(); tw_forget(); traktrows_forget(); store_remove("notifs"); /* (another account's new episodes and Trakt rows never show to the next one) */ /* (Trakt goes with the account: connected under it, never left for the next one) */ store_remove("authKey"); store_remove("user"); store_remove("addons"); store_remove("lib"); store_remove("streams"); store_flush(); lib_invalidate(); adGenOk = 0; seed_default_addons(); }
+void sb_forget_local(void) { profiles_account_leave(); /* (this account's profiles parked under its id, main in use: what follows is main's and the account's) */ if (scrobble_state() != TRAKT_OFF) scrobble_unlink(); tw_forget(); traktrows_forget(); store_remove("notifs"); /* (another account's new episodes and Trakt rows never show to the next one) */ /* (Trakt goes with the account: connected under it, never left for the next one) */ store_remove("authKey"); store_remove("user"); store_remove("addons"); store_remove("lib"); store_remove("streams"); store_flush(); lib_invalidate(); adGenOk = 0; seed_default_addons(); angel_ensure(); store_flush(); }
 /* addons */
 cJSON *sb_addons(void) { cJSON *a = store_node("addons"); return cJSON_IsArray(a) ? a : NULL; }
 /* a number for the addons as they are set up now (their addresses, which carry their configuration): the title
@@ -143,13 +161,15 @@ static void on_addons(int st, const unsigned char *b, size_t n, void *ud) {
   int changed = 0; addAdded = addRemoved = 0;
   if (!got || !cJSON_GetArraySize(got)) { changed = -1; fprintf(stderr, "[addons] sync failed (%d%s)\n", st, j ? ", no addon list" : ""); } /* no answer: said so, never "up to date" */
   else {
-    char *next = cJSON_PrintUnformatted(got); cJSON *cur = sb_addons(); char *curs = cur ? cJSON_PrintUnformatted(cur) : NULL;
+    char *next = cJSON_PrintUnformatted(got); cJSON *cur = sb_addons(), *acc = cJSON_CreateArray(); const cJSON *a;
+    if (cur) cJSON_ArrayForEach(a, cur) if (!addon_is_angel(a)) { cJSON *d = cJSON_Duplicate(a, 1); if (d) cJSON_AddItemToArray(acc, d); } /* (the account's addons alone: the built-in one is never the account's) */
+    char *curs = cJSON_PrintUnformatted(acc);
     if (!curs || strcmp(curs, next)) {
-      const cJSON *a; cJSON_ArrayForEach(a, got) if (!cur || !has_addon(cur, js_str(a, "transportUrl", ""))) addAdded++;
-      if (cur) cJSON_ArrayForEach(a, cur) if (!has_addon(got, js_str(a, "transportUrl", ""))) addRemoved++;
-      store_set_node("addons", cJSON_Duplicate(got, 1)); store_flush(); changed = 1; adGenOk = 0; }
+      cJSON_ArrayForEach(a, got) if (!has_addon(acc, js_str(a, "transportUrl", ""))) addAdded++;
+      cJSON_ArrayForEach(a, acc) if (!has_addon(got, js_str(a, "transportUrl", ""))) addRemoved++;
+      store_set_node("addons", cJSON_Duplicate(got, 1)); angel_ensure(); store_flush(); changed = 1; adGenOk = 0; }
     fprintf(stderr, "[addons] sync: %d on the account, %d added, %d removed%s\n", cJSON_GetArraySize(got), addAdded, addRemoved, changed ? "" : ", nothing changed");
-    free(next); free(curs);
+    free(next); free(curs); cJSON_Delete(acc);
   }
   net_json_free(j); if (x->cb) x->cb(changed, x->ud); free(x);
 }
@@ -166,13 +186,16 @@ static void def_set(CatalogDef *d, const char *title, const char *type, const ch
   memset(d, 0, sizeof *d); copy_str(d->title, sizeof d->title, title); copy_str(d->type, sizeof d->type, type); copy_str(d->path, sizeof d->path, path);
   copy_str(d->extra, sizeof d->extra, extra ? extra : ""); d->skip = skip; copy_str(d->key, sizeof d->key, key); def_url(d);
 }
-/* the Nuvio live sports addon (NuvioPlusIPTV / nuvio-live-sports): its live catalogs are the Sports section */
+/* the sports addons whose live catalogs are the Sports section: Nuvio Live Sports (NuvioPlusIPTV / nuvio-live-sports) and any addon that offers sport catalogs (Sports Streams, the source the Discover sports page plays) */
 static int addon_is_sports(const cJSON *ad) {
   const cJSON *m = js_obj(ad, "manifest");
   const char *id = js_str(m, "id", ""), *nm = js_str(m, "name", ""), *tu = js_str(ad, "transportUrl", "");
-  return (id[0] && (strcasestr(id, "nuvio") || strcasestr(id, "live-sport") || strcasestr(id, "livesport")))
+  if ((id[0] && (strcasestr(id, "nuvio") || strcasestr(id, "live-sport") || strcasestr(id, "livesport")))
       || (nm[0] && (strcasestr(nm, "nuvio") || strcasestr(nm, "live sports")))
-      || (tu[0] && (strcasestr(tu, "nuvio") || strcasestr(tu, "live-sport") || strcasestr(tu, "livesport")));
+      || (tu[0] && (strcasestr(tu, "nuvio") || strcasestr(tu, "live-sport") || strcasestr(tu, "livesport")))) return 1;
+  const cJSON *cats = js_arr(m, "catalogs"), *c; /* (a sport catalog: Sports Streams) */
+  if (cats) cJSON_ArrayForEach(c, cats) if (!strcmp(js_str(c, "type", ""), "sport")) return 1;
+  return 0;
 }
 /* every installed catalog a board can show, in addon order (as the official board): one asked with nothing chosen,
    or with the first option of each required property (Cinemeta's "year" with this year); never one that needs a

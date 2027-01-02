@@ -59,7 +59,7 @@ static void on_cat(ItemList *l, int cached, void *ud) {
 }
 void live_refresh(int force) {
   static CatalogDef all[128]; static unsigned lastSig; int n = sb_home_defs(all, 128), k = 0, sportOn = live_sports_on();
-  unsigned sig = 2166136261u; for (int i = 0; i < n; i++) if (live_type(all[i].type)) for (const char *p = all[i].url; *p; p++) sig = (sig ^ (unsigned char)*p) * 16777619u; /* (the live catalogs the addons offer now) */ sig = (sig ^ iptv_gen()) * 16777619u; /* (and the iptv-org list: its channels changed) */ sig = (sig * 16777619u) ^ (unsigned)sportOn;
+  unsigned sig = 2166136261u; for (int i = 0; i < n; i++) if (live_type(all[i].type) || (all[i].sports && !strcmp(all[i].type, "sport"))) for (const char *p = all[i].url; *p; p++) sig = (sig ^ (unsigned char)*p) * 16777619u; /* (the live catalogs the addons offer now) */ sig = (sig ^ iptv_gen()) * 16777619u; /* (and the iptv-org list: its channels changed) */ sig = (sig * 16777619u) ^ (unsigned)sportOn;
   if (!force && now_s() - catAt < 600 && sig == lastSig) return; /* (asked again every 10 minutes, or at once when the addons changed: one turned off or removed takes its channels with it) */
   lastSig = sig; catAt = now_s(); catGen++; logoGen++;
   /* Live TV: the live addons that are not sports, then the iptv-org country groups (their channels copied in) */
@@ -75,8 +75,9 @@ void live_refresh(int force) {
     cats[k].ch = gch; cats[k].n = cats[k].cap = gn; cats[k].skip = 0; k++;
   }
   int nl = k; /* (Live TV ends here: what follows is Sports) */
-  /* Sports: the Nuvio live sports addons' catalogs, when the Sports section is on */
-  if (sportOn) for (int i = 0; i < n && k < MAXCAT; i++) if (live_type(all[i].type) && all[i].sports) {
+  /* Sports: the sport catalogs of the sports addons (Sports Streams: live events and channels, the ones the Discover sports page plays) first, then the tv/channel live sports catalogs (Nuvio Live Sports), when the Sports section is on */
+  if (sportOn) for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n && k < MAXCAT; i++) {
+    int sp = !strcmp(all[i].type, "sport"); if (!all[i].sports || (pass == 0 ? !sp : (sp || !live_type(all[i].type)))) continue;
     if (k >= ncat || strcmp(cats[k].def.url, all[i].url) || !cats[k].sports) cats[k].n = 0;
     cats[k].def = all[i]; cats[k].sports = 1; if (ncat < k + 1) ncat = k + 1;
     sb_catalog_url(all[i].url, all[i].type, 500, on_cat, ctok(k)); k++;
@@ -373,10 +374,10 @@ void live_start(const Item *it, const Item *from, int nfrom, int zap) {
   if (!it || !it->id[0]) return;
   if (!strcmp(it->id, LIVE_ALL_ID) || !strcmp(it->id, SPORTS_ALL_ID)) return; /* (the caller opens the page) */
   tune_new(it);
-  if (live_reach(it->id) < 0) { toast(T("This channel isn't broadcasting right now"), 2600, LIVE_TOAST); reach_set(it->id, 0); fprintf(stderr, "[live] off air (found before): said, not tried\n"); failed(it->id, "offair", 0); return; } /* (pressed again: tried again) */
   live_refresh(0); lineup_set(from, nfrom, it->id);
   if (remote() && live_remote_play) { played(it); for (int i = 0; i < nline; i++) if (!strcmp(lineup[i].id, it->id)) curLine = i; fprintf(stderr, "[live] to the TV: %s\n", it->name); live_remote_play(it); return; } /* (casting: the TV finds its stream and plays it in its channel player; nothing looked for here) */
-  if (PK.st == 1 && !strcmp(PK.id, it->id)) { /* Home's preview found it already: it opens at once */
+  { Stream fs; if (!(PK.st == 1 && !strcmp(PK.id, it->id)) && live_reach(it->id) > 0 && found_get(it->id, &fs)) { snprintf(PK.id, sizeof PK.id, "%s", it->id); PK.s = fs; PK.st = 1; fprintf(stderr, "[live] the stream found before opens\n"); } } /* (the preview or the background check found one that sends a picture: no new search) */
+  if (PK.st == 1 && !strcmp(PK.id, it->id)) { /* the preview or the check found it already: it opens at once */
     L.asked = 0; PK.id[0] = 0; played(it); for (int i = 0; i < nline; i++) if (!strcmp(lineup[i].id, it->id)) curLine = i;
     cardIt = *it; card.it = &cardIt; card.on = 1; card.failed = 0; card.backHint = 0; card.at = now_s();
     Stream s = PK.s; fprintf(stderr, "[live] the preview's stream opens\n");
@@ -391,7 +392,9 @@ void live_start(const Item *it, const Item *from, int nfrom, int zap) {
       else { extern void lpk_release(void); lpk_release(); art_up(it); } } L.art = 0; /* (a box: the player's own loader, as any channel; the box no longer grows into the player: 2026-11-08, the user) */ waitPic = 1; waitAt = now_s(); app_play(&s, it->type, it->id, it->id, 0); player_title_hint(it); hub_playing(it->id); return; }
   if (L.asked && L.peek && !strcmp(L.it.id, it->id)) { /* the preview is still looking for it: that search goes on, for the player now */
     L.peek = 0; L.zap = zap; PK.id[0] = 0; cardIt = *it; card.it = &cardIt; card.on = 1; card.tuning = 1; card.failed = 0; card.backHint = 0; card.at = now_s();
-    L.art = 0; if (!zap) art_up(it); return; }
+    L.art = 0; if (!zap) art_up(it); return;
+  }
+  if (live_reach(it->id) < 0) { toast(T("This channel isn't broadcasting right now"), 2600, LIVE_TOAST); reach_set(it->id, 0); fprintf(stderr, "[live] off air (found before): said, not tried\n"); failed(it->id, "offair", 0); return; } /* (pressed again: tried again; a search under way for it goes on) */
   PK.id[0] = 0;
   pthread_mutex_lock(&L.mu); L.tok++; L.ns = L.next = L.found = 0; unsigned tok = L.tok; pthread_mutex_unlock(&L.mu);
   L.it = *it; L.zap = zap; L.peek = 0; L.art = 0; L.t0 = now_s(); L.asked = 1; L.done = 0; /* (switching: the channel playing plays on while this one is found) */

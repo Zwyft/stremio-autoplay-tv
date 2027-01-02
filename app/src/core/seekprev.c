@@ -85,7 +85,7 @@ typedef struct Ctx {
   int lanes, clean, failRow, multi; double backUntil, backS, steadySince; long winMax; /* lanes: readers allowed now (3, one more per 2 clean reads, 4 while it plays, 8 paused); multi: -1 not known, 1 the server answers many ranges at once, 0 not */
   struct { int k; unsigned char *rgb; double used; } ring[RING];
   long jpgBytes, jpgMax; /* the pictures kept in memory and the most this device's memory allows (mem_thin) */
-  long bytes, guess, capBytes; int got, fails, heavy, saved, prep, tight, roomy; double t0, playSince, fillUntil, bufBack; /* tight: the link under 3x the film's bitrate (while it plays only the finger's pictures); roomy: 6x or more (3 readers) */
+  long bytes, guess, capBytes; int got, fails, heavy, saved, prep, tight, roomy, stalled; double t0, playSince, fillUntil, bufBack, pFillAt, pFillAhead; /* tight: the link under 3x the film's bitrate (while it plays only the finger's pictures); roomy: 6x or more (3 readers) */ /* stalled: the film stalled while it played (the link is taken as tight for good); pFillAt/pFillAhead: while paused, when the player's own buffer last grew */
   long fsz[64]; int nfsz; int npl, npl2; int exhausted, ph; /* ph: the plan's stage last picked (the dev log) */ /* exhausted: the plan has nothing left to read (every place it fills has its picture or can't have one) */ /* npl: keyframes read with no known place in their Cluster, npl2: those the first window didn't hold */ /* the last keyframes' sizes: the read window fits most of them (85 %), never the biggest seen */
   long srcPx, qBytes; int bigSaid, memSaid; /* qBytes: the keyframes waiting in q; the source's picture (width x height) once known: the player's, else the first picture made */
   int ask[8], nAsk; /* keyframes asked for first (another release's check: the film's pictures where its kept ones meet) */
@@ -184,7 +184,11 @@ static int pick(Ctx *c, int *focus) {
 static int may_fill(Ctx *c, double now) { /* the film first, always: no fill while it buffers or starts, just after a seek, or unless its buffer is well filled and holding; the buffer falling stops it a while; paused, at once */
   if (spHold) return 0; /* (a conversion opening: sp_hold) */
   if (sp_metered && sp_metered()) return 0; if (now < c->backUntil) return 0;
-  if (c->paused) return 1;
+  if (c->paused) {
+#ifndef SB_PHONE
+    if (c->ahead < 0 || c->ahead < 15 || now - c->pFillAt < 1.5) return 0; /* (a TV, paused: the player has the link until its own buffer is filled and stands still for a moment; then the pictures go on) */
+#endif
+    return 1; }
   if (c->buffering || now - c->seekAt < 3) { c->steadySince = 0; return 0; }
   if (c->tight && !c->tor) return 0; /* (a tight link: nothing beside the film while it plays) */
 #ifdef SB_PHONE
@@ -197,7 +201,7 @@ static int may_fill(Ctx *c, double now) { /* the film first, always: no fill whi
 #ifdef SB_PHONE
   double need = c->tight || c->heavy ? 27 : 18; /* (seconds buffered: the player keeps at most 30) */
 #else
-  double need = c->tight || c->heavy ? 14 : 8; /* (a TV: 8 s buffered and holding; the draining check above steps the readers back at once) */
+  double need = c->tight || c->heavy || !c->roomy ? 14 : 10; /* (a TV: 14 s buffered and holding, 10 on a roomy link; the draining check above steps the readers back at once) */
 #endif
   if (c->ahead >= need) { if (!c->steadySince) c->steadySince = now; } else { c->steadySince = 0; return 0; }
   return now - c->steadySince >= (c->got < 24 ? 1 : 3); }
@@ -219,7 +223,11 @@ static void *fetch_run(void *arg) { Ctx *c = arg; nice_to(10);
     int room = c->nq < 24 && c->qBytes < (sp_low_ram() ? 8L << 20 : 16L << 20); /* (by count and by bytes: 24 keyframes of a 4K remux are 25-70 MB) */
     double now = mono(); int focus = 0, k = room ? pick(c, &focus) : -1; if (room) c->exhausted = k < 0 && c->tier == 0 && !c->partial;
     if (!focus && c->capBytes > 0 && c->bytes >= c->capBytes) { static int said; if (!said) { said = 1; fprintf(stderr, "[seekprev] %ld MB read: no more background fill for this film (the finger still gets its pictures)\n", c->bytes >> 20); } k = -1; }
+#ifdef SB_PHONE
     int rcap = c->paused ? 4 : c->tor ? 3 : c->roomy ? 3 : 1; /* (playing: few readers beside the film; paused: more) */
+#else
+    int rcap = c->paused ? 2 : c->tor ? 3 : c->roomy ? 3 : 1; /* (a TV: playing, few readers beside the film; paused, two beside the player's own buffer fill) */
+#endif
     int ok = k >= 0 && me < c->lanes && me < rcap && now >= c->backUntil && (focus || may_fill(c, now)) && !(c->focusOn && !focus && me > 0) && !(c->got < 48 && (c->buffering || c->paused) && me > 0); /* (the film still loading: one reader only) */ /* (the finger down: only one reader goes on filling) */
     if (!ok) { struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); ts.tv_nsec += 200000000; if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; } pthread_cond_timedwait(&c->cv, &c->mu, &ts); continue; }
     long cap = sp_metered && sp_metered() ? METER_CAP : WIFI_CAP;
@@ -235,17 +243,17 @@ static void *fetch_run(void *arg) { Ctx *c = arg; nice_to(10);
 #endif
       if (win < 131072) win = 131072; if (win > 2L << 20) win = 2L << 20;
       if (fb) lim = 8;
-      long tot = 0; /* (a batch of about 4 MB at most, so it ends in seconds and a seek never waits on one) */
+      long tot = 0, batchMax = c->tight ? (1L << 20) : c->roomy ? (4L << 20) : (2L << 20); /* (a batch of about 4 MB at most, so it ends in seconds and a seek never waits on one; 1-2 MB on a tight line or one not measured roomy lately) */
 #ifndef SB_PHONE
       if (lim > 8) lim = 8; /* (a TV: 8 at most, so pictures keep coming every few seconds, never one long wait) */
 #endif
       MkvAim am[BATCH]; char aim[BATCH]; int wt = 0, nAim = 0; /* (aim: a keyframe with no place in its Cluster, read where it most likely lies: small reads, so two of them count as one) */
       while (nb < BATCH && wt < lim * 2) { long long st; long sl; if (nb && (k = pick(c, &focus)) < 0) break; if ((fb ? !focus : c->focusOn) || !mkv_key_where(c->m, k, &st, &sl)) break; c->e[k].st = 1; ks[nb] = k; sts[nb] = st; npf[nb] = sl < 0;
-        aim[nb] = sl < 0 && mkv_aim_start(c->m, k, &am[nb]); wt += aim[nb] && (c->paused || c->ahead < 0) ? 1 : 2; /* (twice as many only while nothing plays beside them) */ if (aim[nb]) { sts[nb] = am[nb].at; lns[nb] = am[nb].len; nAim++; nb++; tot += 256 * 1024; if (tot >= (4L << 20)) break; continue; }
+        aim[nb] = sl < 0 && mkv_aim_start(c->m, k, &am[nb]); wt += aim[nb] && (c->paused || c->ahead < 0) ? 1 : 2; /* (twice as many only while nothing plays beside them) */ if (aim[nb]) { sts[nb] = am[nb].at; lns[nb] = am[nb].len; nAim++; nb++; tot += 256 * 1024; if (tot >= batchMax) break; continue; }
         { int fit = c->nfsz >= 4 && (c->npl < 8 || c->npl2 * 10 < c->npl * 3); /* (no place known: the window most keyframes need once seen, the rest read on; 1 MB while unknown, or when the first window misses 30 %) */
           lns[nb] = sl < 0 ? (fit ? win + 65536 : (win > (1L << 20) ? win : (1L << 20))) : win + sl; } nb++;
 #ifndef SB_PHONE
-        tot += lns[nb - 1]; if (tot >= (4L << 20)) break;
+        tot += lns[nb - 1]; if (tot >= batchMax) break;
 #else
         (void)tot;
 #endif
@@ -487,13 +495,13 @@ static Ctx *ctx_make(MkvSession *m, const char *key, int partial, int prep, doub
   if (!partial && !prep && !c->got) reuse_start(c); /* (none kept for this release: another release's, if it is the same cut) */
   return c; }
 /* the link against the film that plays (another copy making the pictures: still the playing film's bitrate) */
-static void link_for(Ctx *c, double mbps) { extern double best_net_mbps(void); double link = best_net_mbps();
+static void link_for(Ctx *c, double mbps) { extern double best_net_mbps(void); extern int best_net_fresh(void); double link = best_net_mbps(); int fresh = best_net_fresh(); /* (an old figure is not trusted: the line may be slower now) */
 #ifdef SB_PHONE
-  c->tight = (mbps > 0 && link > 0 && mbps * 3 > link) || (link <= 0 && mbps >= 20); c->roomy = !c->tight && link > 0 && mbps > 0 && link >= mbps * 6;
+  c->tight = c->stalled || (mbps > 0 && link > 0 && mbps * 3 > link) || (link <= 0 && mbps >= 20); c->roomy = !c->tight && fresh && link > 0 && mbps > 0 && link >= mbps * 6;
 #else /* a TV: wired or a steady Wi-Fi, and the buffer guard (may_fill) stops the readers as soon as the film's buffer falls: tight under 1.5x the film's bitrate, roomy from 2x */
-  c->tight = (mbps > 0 && link > 0 && mbps * 1.5 > link) || (link <= 0 && mbps >= 20); c->roomy = !c->tight && link > 0 && mbps > 0 && link >= mbps * 2;
+  c->tight = c->stalled || (mbps > 0 && link > 0 && mbps * 1.5 > link) || (link <= 0 && mbps >= 20); c->roomy = !c->tight && fresh && link > 0 && mbps > 0 && link >= mbps * 2;
 #endif
-  fprintf(stderr, "[seekprev] link %.0f Mbit/s for a %.0f Mbit/s film: %s\n", link, mbps, c->tight ? "while it plays only the finger's pictures, the rest paused" : c->roomy ? "3 readers beside it" : "1 reader beside it"); }
+  fprintf(stderr, "[seekprev] link %.0f Mbit/s%s for a %.0f Mbit/s film: %s\n", link, fresh ? "" : " (not measured in the last 12 h)", mbps, c->tight ? "while it plays only the finger's pictures, the rest paused" : c->roomy ? "3 readers beside it" : "1 reader beside it"); }
 static double key_mbps(const char *key) { double sz = 0, du = 0; const char *q = key ? strrchr(key, '|') : NULL; if (q) { du = atof(q + 1); const char *p2 = q - 1; while (p2 > key && *p2 != '|') p2--; sz = atof(p2 + 1); } return du > 0 && sz > 0 ? sz * 8 / du / 1e6 : 0; }
 static void ctx_open(MkvSession *m, const char *key, int partial) { Ctx *c = ctx_make(m, key, partial, 0, 0); if (!c) return; pthread_mutex_lock(&gmu); cur = c; pthread_mutex_unlock(&gmu); }
 
@@ -510,8 +518,9 @@ static void ctx_state(Ctx *c, double pos, double dur, double ahead, int bufferin
 #ifdef SB_PHONE
   steady = 1;
 #endif
-  if (buffering && !c->buffering && !paused && steady && now - c->seekAt > 3) { c->bufBack = c->bufBack > 0 ? fmin(300, c->bufBack * 2) : 30; c->fillUntil = now + c->bufBack; c->playSince = now; fprintf(stderr, "[seekprev] the film stalled: no fill for %.0f s\n", c->bufBack); } /* (a stall while it plays: the readers step back, longer each time) */
+  if (buffering && !c->buffering && !paused && steady && now - c->seekAt > 3) { c->bufBack = c->bufBack > 0 ? fmin(300, c->bufBack * 2) : 30; c->fillUntil = now + c->bufBack; c->playSince = now; if (!c->tor) { c->stalled = 1; if (!c->tight) { c->tight = 1; fprintf(stderr, "[seekprev] the film stalled: the link can't carry the film and the pictures together (from now on only the finger's pictures, the rest paused)\n"); } } fprintf(stderr, "[seekprev] the film stalled: no fill for %.0f s\n", c->bufBack); } /* (a stall while it plays: the readers step back, longer each time; the link is taken as tight from then on) */
   if (paused && !c->paused && (!c->partial || c->tor)) cache_save(c); /* (paused: what's made kept, in case the app goes) */
+  if (paused) { if (!c->paused || c->pFillAhead < 0 || ahead < 0) { c->pFillAt = now; c->pFillAhead = ahead; } else if (ahead > c->pFillAhead + fmax(0.25, 0.05 * (now - c->pFillAt))) { c->pFillAt = now; c->pFillAhead = ahead; } } /* (paused: when the player's own buffer last grew: while it fills, the film has the link) */
   c->prevAhead = c->ahead; c->pos = pos; c->dur = dur; c->ahead = ahead; c->buffering = buffering; c->paused = paused; c->lastTick = now;
   if (c->tor) { int ok = (paused || (ahead >= 30 && !buffering)) && !(sp_metered && sp_metered()); if (ok) { if (!c->torSince) c->torSince = now; } else c->torSince = 0; /* (a torrent: far pieces once it plays steadily, its buffer full for 8 s, or paused: nothing playing to starve) */
     int go = c->torSince && (paused || now - c->torSince >= 8) && now - c->seekAt >= 5 && c->torOut < SPREAD && (c->capBytes <= 0 || c->bytes < c->capBytes);
@@ -538,6 +547,7 @@ void sp_player_tick(MkvSession *m, const char *key, int partial, int live, doubl
   if (!want) return; if (!cur) ctx_open(m, key, partial); Ctx *c = cur; if (!c) return;
   ctx_state(c, pos, dur, ahead, buffering, paused); if (srcC && srcC != c) ctx_state(srcC, pos, dur, ahead, buffering, paused); }
 int sp_active(void) { return cur != NULL; }
+int sp_tight(void) { Ctx *c = cur ? cur : srcC; if (!c) return 0; pthread_mutex_lock(&c->mu); int t = c->tight && !c->tor; pthread_mutex_unlock(&c->mu); return t; } /* (the link can't carry the film and its pictures together) */
 /* the next episode made ahead: its index read by the caller's own session, 48 pictures over it on one connection,
    kept on this device for when it opens; NULL stops it */
 static Ctx *prepC; static MkvSession *prepM;

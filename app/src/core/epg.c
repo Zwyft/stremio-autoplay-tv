@@ -18,7 +18,7 @@
 #define EPG_MAXBODY (24ULL * 1024 * 1024)   /* a guide link bigger than this is not taken (some are hundreds of MB) */
 #define EPG_MAXALL (48ULL * 1024 * 1024)    /* every link of one playlist together */
 
-typedef struct { char id[EPG_IDMAX]; EpgProg *p; int n, cap; } EChan;
+typedef struct { char id[EPG_IDMAX]; EpgProg *p; int n, cap, link; } EChan; /* link: the guide link that gave it its programmes */
 typedef struct { EChan *ch; int n, cap; int *ht; int htcap; } EData; /* ht: id -> channel index + 1 */
 typedef struct { unsigned tok; char urls[EPG_MAXURL][EPG_URLMAX]; int nurls; char (*ids)[EPG_IDMAX]; int nids; } EJob;
 
@@ -161,7 +161,7 @@ static void xml_text(char *out, size_t cap, const char *s, size_t len) {
   tmp[o] = 0; utf8_cp(out, cap, tmp);
 }
 
-typedef struct { EData *d; WSet w; long long now; int total; char *buf; size_t len, cap; } Parse;
+typedef struct { EData *d; WSet w; long long now; int total, link; char *buf; size_t len, cap; } Parse;
 
 static void p_prog(Parse *P, const char *el, size_t len) {
   const char *gt = memchr(el, '>', len); if (!gt) return;
@@ -178,7 +178,9 @@ static void p_prog(Parse *P, const char *el, size_t len) {
   if (tp) { const char *t1 = memchr(tp, '>', (size_t)(end - tp));
     if (t1) { const char *t2 = find_sub(t1 + 1, (size_t)(end - (t1 + 1)), "</title>"); if (t2) xml_text(title, sizeof title, t1 + 1, (size_t)(t2 - (t1 + 1))); } }
   if (!title[0]) return;
-  EChan *c = edata_get(P->d, wid); if (!c || c->n >= EPG_CHCAP) return;
+  EChan *c = edata_find(P->d, wid);
+  if (!c) { c = edata_get(P->d, wid); if (!c) return; c->link = P->link; }
+  else if (c->link != P->link || c->n >= EPG_CHCAP) return; /* (the first guide link that lists the channel is its guide: a later link never adds a second set of programmes) */
   if (c->n >= c->cap) { int nc = c->cap ? c->cap * 2 : 16; if (nc > EPG_CHCAP) nc = EPG_CHCAP; EpgProg *v = realloc(c->p, sizeof(EpgProg) * (size_t)nc); if (!v) return; c->p = v; c->cap = nc; }
   EpgProg *g = &c->p[c->n++]; g->s = s; g->e = e; snprintf(g->title, sizeof g->title, "%s", title); P->total++;
 }
@@ -234,9 +236,10 @@ static void *epg_main(void *arg) {
     for (int u = 0; u < j->nurls && down < EPG_MAXALL; u++) {
       if (P.total >= EPG_TOTAL) break;
       pthread_mutex_lock(&mu); int stale = my != tok; pthread_mutex_unlock(&mu); if (stale) goto out;
+      P.link = u;
       size_t blen = 0; int status = 0; unsigned char *body = net_fetch_max(j->urls[u], (size_t)EPG_MAXBODY, &blen, &status, 60000);
       fprintf(stderr, "[epg] guide %d/%d: %s (%d bytes, HTTP %d)\n", u + 1, j->nurls, body ? "fetched" : status ? "failed" : "no answer or too big", body ? (int)blen : 0, status);
-      if (body && blen) { down += blen; p_body(&P, body, blen, &fed); } /* (each link in turn: the same channels are added to) */
+      if (body && blen) { down += blen; p_body(&P, body, blen, &fed); } /* (each link in turn: the first link that lists a channel is its guide) */
       free(body); } }
   for (int i = 0; i < d->n; i++) { EChan *c = &d->ch[i]; if (!c->n) continue;
     qsort(c->p, (size_t)c->n, sizeof(EpgProg), cmp_prog);

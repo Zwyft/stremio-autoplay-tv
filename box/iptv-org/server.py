@@ -2,9 +2,10 @@
 """Serve the cached iptv-org playlist and US guide on port 8098.
 
 Routes:
-  /playlist.m3u       the cached, alive, English playlist (US first)
-  /guide/us.xml.gz    the cached US TV guide
-  /status.json        last update facts
+  /playlist.m3u             the cached, alive, English playlist (US first)
+  /guide/us.xml.gz          the cached US TV guide (the main one)
+  /guide/us-extra.xml.gz    the second US guide (iptv-epg.org; fills the channels the main guide lacks)
+  /status.json              last update facts
   /                   the same facts as JSON
 """
 import json
@@ -47,6 +48,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_file(CUR / "playlist.m3u", "audio/x-mpegurl; charset=utf-8")
         elif p in ("/guide/us.xml.gz", "/us-guide.xml.gz"):
             self.send_file(CUR / "us-guide.xml.gz", "application/gzip")
+        elif p in ("/guide/us-extra.xml.gz", "/us-guide-extra.xml.gz"):
+            self.send_file(CUR / "us-guide-extra.xml.gz", "application/gzip")
         elif p == "/health":
             ok = (CUR / "playlist.m3u").exists()
             self.send_response(200 if ok else 503)

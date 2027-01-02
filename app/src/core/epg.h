@@ -1,11 +1,15 @@
 /* EPG: the TV guide for the iptv-org channels (XMLTV).
-   - Where the guide comes from (core/iptv.c decides): the M3U header's own guide link (x-tvg-url / url-tvg); the
-     GMKtec box serves one cached US guide (epg.kanya.io), the guide the iptv-org playlist names.
+   - Where the guide comes from (core/iptv.c decides): the M3U header's own guide links (x-tvg-url / url-tvg); the
+     GMKtec box serves two cached US guides: the main one (epg.kanya.io), the guide the iptv-org playlist names,
+     and next to it a second one made from iptv-epg.org's US guide (it holds all of its channels that match the
+     playlist's US ids; the channels the main guide already lists are simply left aside when it is read after it).
    - Loading (on a thread of its own, started by the main thread from epg_tick): each link is fetched, gunzipped
      when it is a .gz body, and streamed through a small XMLTV reader: only <programme> elements whose channel is
-     one of our channels' tvg-id are kept (start, stop, title), sorted by start time. A guide channel id is taken
-     as it is; failing that, the "@SD" / "@HD" feed mark after the name is left off on both sides (the same
-     channel's feed tag can differ between the guide and the playlist). Nothing looser is paired.
+     one of our channels' tvg-id are kept (start, stop, title), sorted by start time. The first link that lists a
+     channel gives its programmes; a later link only adds the channels the earlier links do not list (no channel
+     shows two guides' programmes; a link that fails or lacks a channel lets the next one fill it). A guide channel
+     id is taken as it is; failing that, the "@SD" / "@HD" feed mark after the name is left off on both sides (the
+     same channel's feed tag can differ between the guide and the playlist). Nothing looser is paired.
    - The guide lives in memory only: programmes from 6 hours ago to 5 days ahead, up to 300 per channel and
      80000 in all. epg_reset (playlist gone) drops it. */
 #ifndef SB_EPG_H

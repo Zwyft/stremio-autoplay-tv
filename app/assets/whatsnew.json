@@ -1,6 +1,16 @@
 {
-  "version": "1.2.18",
+  "version": "1.2.22",
   "items": [
+    {
+      "icon": "wn_best",
+      "title": "Angel TV: free titles and New on Angel",
+      "text": "A built-in add-on puts Angel Studios first on Home and Discover: free films and the free episodes of each series, with covers, synopses and episode lists, plus a New on Angel row for the films new to Angel (Carry Me Home, HERSHEY, DRUMMER BOY and more). Free titles play from Angel Studios; a new Guild film plays free with ads when Fawesome has it (Carry Me Home), the others show its trailer. Settings › Addons switches it off."
+    },
+    {
+      "icon": "wn_best",
+      "title": "Smoother playback",
+      "text": "Seek previews no longer take the line from the film: they wait while it buffers, stop beside the film on a slow line, and stop when the player closes. An old line measurement is taken again."
+    },
     {
       "icon": "wn_best",
       "title": "Best stream first",
@@ -14,12 +24,12 @@
     {
       "icon": "wn_live",
       "title": "Sports section",
-      "text": "Nuvio Live Sports moves to its own Sports row and hub, with its own switch in Settings › Sports."
+      "text": "The Sports row and hub list every sports add-on you have: the Sports Streams events and channels first, then Nuvio Live Sports, so the streams play in Sports › All channels as they do on Discover. Settings › Sports turns the section off and on."
     },
     {
       "icon": "st_rows",
       "title": "TV guide",
-      "text": "Press blue in the hub, or choose TV Guide in the player's controls (no colour key needed), for the US guide that comes with the iptv-org playlist."
+      "text": "Press blue in the hub, or choose TV Guide in the player's controls (no colour key needed). The US guides now also fill the channels the iptv-org guide did not list, from iptv-epg.org: a channel shows one guide, never two."
     },
     {
       "icon": "g_sync",
@@ -42,5 +52,5 @@
       "text": "Settings › Account shows who is signed in, with a Log out row under it."
     }
   ],
-  "note": "From Stremio Origin 1.2 to 1.2.18. Also: starts on Home, English only, subtitles off by default."
+  "note": "From Stremio Origin 1.2 to 1.2.22. Also: starts on Home, English only, subtitles off by default."
 }

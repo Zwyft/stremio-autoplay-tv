@@ -34,6 +34,7 @@ void   sp_trim(void);                 /* memory is short: the ready pictures dro
 void   sp_hold(int on);              /* 1: a conversion opening, nothing made beside it but the finger's pictures; 0: on again */
 void   sp_mem_level(int lvl);         /* the app's memory guard (main.c, every 2 s): 2 the TV nearly out, nothing decoded meanwhile */
 int    sp_active(void);
+int    sp_tight(void);  /* the link is tight for the film that plays (only the finger's pictures are read beside it) */
 int    sp_progress(void);
 double sp_progress_f(void);
 int    sp_done(void);       /* nothing more will be made in the background (all there is, or its reading limit) */ /* the same, finer (the bar), -1 none */

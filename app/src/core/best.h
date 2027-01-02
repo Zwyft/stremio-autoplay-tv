@@ -42,6 +42,7 @@ void best_caps_probe(void (*cb)(const TvCaps *c, void *ud), void *ud);
 void best_ctx(void);
 void best_tv_configs(char *snd, size_t sc, char *pic, size_t pc); /* the TV's model configs on sound and on picture, as it lists them ("?" none to say) */                    /* "[ctx] tv": the TV's abilities and lessons, for the reports (on a change) */
 double best_net_mbps(void);            /* the last measured speed, 0 = never measured */
+int  best_net_fresh(void);             /* that measurement is under 12 h old */
 int  best_speed_busy(void);
 double best_speed_live(void);          /* the running test's speed so far in Mbps (0 before it has one) */
 double best_speed_since(void);         /* seconds since the running test began (-1 when none runs) */
@@ -49,6 +50,7 @@ double best_speed_since(void);         /* seconds since the running test began (
    calls cb) while a test runs, as the helper's endpoint did */
 void best_speed_run(void (*cb)(int ok, double mbps, void *ud), void *ud);
 void best_speed_cancel(void);          /* stops the downloads; cb is not called */
+void best_speed_forget(void);          /* the line may have changed (a film stalled): it is measured again at once */
 
 int  best_on(void);                    /* the setting */
 

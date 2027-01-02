@@ -1,5 +1,6 @@
 #include "platform/plat.h"
 #include "core/net.h"
+#include "core/angel.h"
 #include "core/update.h"
 #include "cJSON.h"
 #include <stdio.h>
@@ -115,6 +116,7 @@ static int url_host(const char *url, char *host, size_t cap, int *port) { /* sch
   const char *col = memchr(p, ':', (size_t)(end - p)); size_t hl = (size_t)((col ? col : end) - p); if (!hl || hl >= cap) return 0;
   memcpy(host, p, hl); host[hl] = 0; *port = col ? atoi(col + 1) : https ? 443 : 80; return 1;
 }
+#ifndef SB_ANDROIDTV /* (Android's own resolver finds .ts.net names; only webOS's jail needs Tailscale's resolver asked) */
 static int dns_a(const char *host, char *ip, size_t cap, int *ttl) { /* one A question, UDP, 1.5 s */
   unsigned char q[300]; size_t k = 0; unsigned id = (unsigned)SDL_GetTicks() & 0xffff;
   q[k++] = id >> 8; q[k++] = id & 255; q[k++] = 1; q[k++] = 0; q[k++] = 0; q[k++] = 1; for (int i = 0; i < 6; i++) q[k++] = 0; /* recursion desired, one question */
@@ -147,6 +149,9 @@ static struct curl_slist *ts_pin(CURL *c, const char *url) { /* (the list is fre
   if (!ok) return NULL;
   char e[300]; snprintf(e, sizeof e, "%s:%d:%s", host, port, ip); struct curl_slist *l = f_slist_append(NULL, e); if (l) f_easy_setopt(c, CURLOPT_RESOLVE, l); return l;
 }
+#else
+static struct curl_slist *ts_pin(CURL *c, const char *url) { (void)c; (void)url; return NULL; }
+#endif
 static void log_fail(CURLcode rc, const char *url) { /* why a request failed, when it is a name that wasn't found (it said "no answer") */
   if (rc != CURLE_COULDNT_RESOLVE_HOST) return; char host[256]; int port; if (!url_host(url, host, sizeof host, &port)) return;
   fprintf(stderr, "[net] couldn't look up %s\n", ts_name(host) ? "a .ts.net address" : host); }
@@ -193,6 +198,7 @@ static CURL *thread_handle(int *keep) {
   f_easy_setopt(c, CURLOPT_TCP_KEEPALIVE, 1L); f_easy_setopt(c, CURLOPT_DNS_CACHE_TIMEOUT, 300L); f_easy_setopt(c, CURLOPT_MAXCONNECTS, 6L); if (shareH) f_easy_setopt(c, CURLOPT_SHARE, shareH); return c; }
 static void thread_handle_done(CURL *c, int keep) { if (!keep) { f_easy_cleanup(c); return; } f_easy_setopt(c, CURLOPT_HTTPHEADER, (struct curl_slist *)NULL); f_easy_setopt(c, CURLOPT_RESOLVE, (struct curl_slist *)NULL); f_easy_setopt(c, CURLOPT_POSTFIELDS, (char *)NULL); } /* (the lists and the body it pointed at go with the request) */
 static void perform(Req *r) {
+  if (!strncmp(r->url, "builtin://angel/", 15)) { angel_serve(r->url, &r->body, &r->len, &r->status); return; } /* the built-in Angel Studios addon: answered here (core/angel.c) */
   int keep; CURL *c = thread_handle(&keep); if (!c) { r->status = 0; return; }
   struct curl_slist *hs = NULL;
   f_easy_setopt(c, CURLOPT_URL, r->url); f_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_data); f_easy_setopt(c, CURLOPT_WRITEDATA, r); struct curl_slist *pin = ts_pin(c, r->url);
@@ -418,6 +424,24 @@ int net_post_sync(const char *url, const char *const *headers, const void *body,
   CURLcode rc = f_easy_perform(c); long code = 0; f_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
   f_easy_cleanup(c); if (hs) f_slist_free_all(hs); free(r.body);
   return rc == CURLE_OK ? (int)code : 0;
+}
+unsigned char *net_post_fetch_sync(const char *url, const char *const *headers, const void *body, size_t len, int timeoutMs, size_t *outLen, int *status) {
+  if (outLen) *outLen = 0; if (status) *status = 0;
+  if (!f_easy_init && !resolve()) return NULL; CURL *c = f_easy_init(); if (!c) return NULL;
+  struct curl_slist *hs = NULL; for (int i = 0; headers && headers[i]; i++) hs = f_slist_append(hs, headers[i]);
+  Req r; memset(&r, 0, sizeof r);
+  f_easy_setopt(c, CURLOPT_URL, url); f_easy_setopt(c, CURLOPT_POST, 1L); f_easy_setopt(c, CURLOPT_POSTFIELDS, body); f_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)len);
+  if (hs) f_easy_setopt(c, CURLOPT_HTTPHEADER, hs);
+  f_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_data); f_easy_setopt(c, CURLOPT_WRITEDATA, &r); f_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+  f_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L); f_easy_setopt(c, CURLOPT_MAXREDIRS, 5L); f_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
+  f_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, 8000L); f_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)(timeoutMs > 0 ? timeoutMs : 20000)); f_easy_setopt(c, CURLOPT_USERAGENT, ua());
+  if (caPath[0]) f_easy_setopt(c, CURLOPT_CAINFO, caPath); tls_prefs(c);
+  CURLcode rc = f_easy_perform(c); long code = 0; f_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+  f_easy_cleanup(c); if (hs) f_slist_free_all(hs);
+  if (rc != CURLE_OK) { free(r.body); return NULL; }
+  if (status) *status = (int)code; if (outLen) *outLen = r.len;
+  if (!r.body) r.body = (unsigned char *)strdup("");
+  return r.body;
 }
 
 /* ---- a download read as it arrives (worker threads only: it blocks) ---------------------------- */

@@ -40,6 +40,9 @@ unsigned char *net_fetch_sync_hdr(const char *url, const char *extraHeader, size
 unsigned char *net_fetch_max(const char *url, size_t maxBytes, size_t *len, int *status, int timeoutMs);
 /* a blocking POST on a handle of its own (headers: a NULL-ended list of "Name: value"): the status, 0 for no answer */
 int net_post_sync(const char *url, const char *const *headers, const void *body, size_t len, int timeoutMs);
+/* the same, giving the answer's body back (malloc'd, NUL-terminated; the caller frees it; NULL when no answer came):
+   worker threads only, for JSON APIs that take a POST (the built-in Angel Studios addon's GraphQL). *outLen, *status: its length, the HTTP status */
+unsigned char *net_post_fetch_sync(const char *url, const char *const *headers, const void *body, size_t len, int timeoutMs, size_t *outLen, int *status);
 
 /* A GET read as it arrives, for worker threads (it blocks): sink gets each piece, and (p NULL, n 0) now and then
    while nothing comes; returning 0 stops the download. Returns the HTTP status of a finished download, 0 when it

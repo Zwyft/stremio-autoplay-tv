@@ -631,6 +631,11 @@ double best_speed_live(void) { /* the speed so far, once the first second has pa
   if (!speedBusy) return 0; Uint32 el = SDL_GetTicks() - SP.t0; if (el < WARM_MS + 400) return 0; if (el > END_MS) el = END_MS;
   pthread_mutex_lock(&SP.mu); long long by = SP.bytes; pthread_mutex_unlock(&SP.mu); return by * 8.0 / ((el - WARM_MS) / 1000.0) / 1e6; }
 double best_net_mbps(void) { return atof(store_get("netMbps", "0")); }
+/* a measurement holds for 12 h: a line that changed, or slowed down, is measured again instead of being trusted for good */
+#define NET_FRESH_MS (12.0 * 3600 * 1000.0)
+static double netChkAt = -1e9;
+int best_net_fresh(void) { double at = atof(store_get("netAt", "0")); double ms = (double)time(NULL) * 1000; return at > 0 && ms - at >= 0 && ms - at < NET_FRESH_MS; }
+void best_speed_forget(void) { store_set("netAt", "0"); netChkAt = -1e9; }
 int best_speed_busy(void) { return speedBusy; }
 double best_speed_since(void) { return speedBusy ? app_now() - speedAt : -1; }
 void best_speed_run(void (*cb)(int, double, void *), void *ud) {
@@ -703,7 +708,9 @@ void best_tick(void) {
   pthread_mutex_lock(&mailMu); if (mail.capsReady) { cr = 1; c = mail.caps; csure = mail.capsSure; ccfg = mail.dtsCfg; mail.capsReady = 0; } if (mail.speedReady) { sr = 1; sok = mail.speedOk; mb = mail.mbps; mail.speedReady = 0; } pthread_mutex_unlock(&mailMu);
   if (cr) caps_landed(&c, csure, ccfg);
   if (sr) speed_landed(sok, mb);
-  { static int first = 1; if (first) { first = 0; best_caps_probe(NULL, NULL); if (best_on() && best_net_mbps() <= 0 && !speedBusy) best_speed_run(NULL, NULL); } } /* first start: ask the box what it can do, and measure the line once if never measured */
+  { static int first = 1; if (first) { first = 0; best_caps_probe(NULL, NULL); } } /* first start: ask the box what it can do */
+  if (best_on() && !speedBusy && app_now() - netChkAt >= 300) { netChkAt = app_now(); double mb = best_net_mbps(); if (mb <= 0) best_speed_run(NULL, NULL); /* (never measured) */
+    else if (!best_net_fresh()) { double at = atof(store_get("netAt", "0")); if (at > 0) fprintf(stderr, "[best] the line was last measured %.0f h ago (%.1f Mbit/s): measuring again\n", ((double)time(NULL) * 1000 - at) / 3600000.0, mb); else fprintf(stderr, "[best] measuring the line again (last figure %.1f Mbit/s)\n", mb); best_speed_run(NULL, NULL); } } /* (an old figure is not trusted: the line may be slower now) */
   if (F.on) { double el = app_now() - F.t0;
     if (!F.said3 && el >= 3) { F.said3 = 1; say(); }
     if (F.on && !F.t12 && el >= 10.1) { F.t12 = 1; decide(0); }

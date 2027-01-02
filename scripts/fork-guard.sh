@@ -85,6 +85,12 @@ need_text app/src/screens/livehub.c 'T("TV Guide")' "EPG: the guide screen in Al
 need_text app/src/screens/livehub.c "K_BLUE" "EPG: the blue key opens the guide"
 need_text app/src/screens/livehub.c 'T("NOW")' "EPG: now and next under the channel"
 need_text app/src/core/epg.c "id_key" "EPG: the guide id match (feed mark @SD/@HD left off)"
+need_text app/src/core/epg.c "a later link never adds a second set of programmes" "EPG: the first guide link that lists a channel is its guide (no duplicates from a second guide)"
+need_text box/iptv-org/update.py "us-guide-extra.xml.gz" "iptv-epg.org's US guide: the second US guide the cache writes"
+need_text box/iptv-org/update.py "iptv-epg.org/files/epg-us.xml.gz" "iptv-epg.org's US guide source"
+need_text box/iptv-org/publish.py "guide_extra" "public iptv-org cache: the second US guide is checked and uploaded"
+need_text box/iptv-org/server.py "us-guide-extra.xml.gz" "the GMKtec box serves the second US guide"
+need_text .github/workflows/iptv-cache.yml "IPTV_GUIDE_EXTRA_URL" "the GitHub cache publishes the second US guide"
 need_no_text app/src/core/epg.c "epgshare01" "old epgshare guide host removed"
 need_no_text app/src/core/iptv.c "select_epg" "old epgshare country-guide selection removed"
 
@@ -151,6 +157,23 @@ need_text app/androidtv/app/build.gradle "SB_ABI" "one APK per ABI (32-bit and 6
 need_text scripts/build-native.sh 'SB_UPD_REPO=\"Zwyft/stremio-autoplay-tv\"' "updater repository in the native build"
 need_text scripts/build-native.sh "stremio-autoplay-armv7-" "32-bit update asset name"
 need_text scripts/build-native.sh "stremio-autoplay-arm64-" "64-bit update asset name"
+
+# Angel TV: Angel Studios' free titles as a built-in addon (catalogs, title pages, streams)
+need_file app/src/core/angel.c "Angel Studios: built-in addon (core/angel.c)"
+need_file app/src/core/angel.h "Angel Studios built-in addon header"
+need_text app/src/core/angel.c "builtin://angel/manifest.json" "Angel TV: the built-in addon's transport URL"
+need_text app/src/core/angel.c "https://www.angel.com/category/free" "Angel TV: free titles from angel.com's Free page"
+need_text app/src/core/angel.c "https://api.angelstudios.com/graphql" "Angel TV: streams and episodes from Angel's public API"
+need_text app/src/core/angel.c "angel_addon_entry" "Angel TV: the addon's manifest"
+need_text app/src/core/net.c "angel_serve(r->url, &r->body, &r->len, &r->status)" "Angel TV: net.c answers the built-in addon's requests"
+need_text app/src/core/net.h "net_post_fetch_sync" "Angel TV: a POST with its answer (GraphQL)"
+need_text app/src/core/stremio.c "addon_is_angel" "Angel TV: the built-in addon told apart from the account's addons"
+need_text app/src/core/stremio.c "angel_ensure();" "Angel TV: the built-in addon kept in the addon list"
+need_text app/src/core/angel.c "angel-tv-new" "New on Angel: the third catalog"
+need_text app/src/core/angel.c "GuildAvailabilityAction" "New on Angel: the date a film came to Angel for Guild members"
+need_text app/src/core/angel.c "carry-me-home" "New on Angel: Carry Me Home kept in the row"
+need_text app/src/core/angel.c "fawesome.tv" "New on Angel: a Guild film's free source (Fawesome)"
+need_text app/src/core/angel.c "trailers { name source" "New on Angel: a Guild film's trailer from Angel"
 
 need_absent app/assets/i18n "English only: no translation files"
 

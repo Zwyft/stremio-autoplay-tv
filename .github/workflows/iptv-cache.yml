@@ -3,12 +3,14 @@ name: IPTV cache
 # Once a day (and on demand): builds the same cached copy of the iptv-org playlist and the US TV
 # guide that the home box makes (box/iptv-org/update.py: English, alive streams only, US first)
 # and publishes it as the "iptv-cache" prerelease, so Live TV also works away from the home
-# network. The playlist's x-tvg-url points at the published guide. The release is a prerelease:
-# the app's update check skips prereleases and the repository's "Latest" release stays the app
-# release. No secrets needed (the workflow's own token uploads the assets).
-# If the guide download fails, update.py exits 1 (IPTV_REQUIRE_GUIDE) and publish.py refuses to
-# touch GitHub unless all three files are there with "guide": true in status.json: the playlist
-# and guide already on GitHub stay as they are and the job fails.
+# network. The playlist's x-tvg-url points at the published guides: the main US guide and the
+# second US guide from iptv-epg.org (the app uses it only for channels the main guide lacks).
+# The release is a prerelease: the app's update check skips prereleases and the repository's
+# "Latest" release stays the app release. No secrets needed (the workflow's own token uploads
+# the assets). If a guide download fails, update.py exits 1 (IPTV_REQUIRE_GUIDE) and publish.py
+# refuses to touch GitHub unless all four files are there with "guide": true and
+# "guide_extra": true in status.json: the playlist and guides already on GitHub stay as they are
+# and the job fails.
 
 on:
   schedule:
@@ -28,6 +30,7 @@ jobs:
     timeout-minutes: 30
     env:
       IPTV_GUIDE_URL: https://github.com/Zwyft/stremio-autoplay-tv/releases/download/iptv-cache/us-guide.xml.gz
+      IPTV_GUIDE_EXTRA_URL: https://github.com/Zwyft/stremio-autoplay-tv/releases/download/iptv-cache/us-guide-extra.xml.gz
     steps:
       - name: Check out
         uses: actions/checkout@v4

@@ -3,8 +3,9 @@
 
   publish.py
 
-Uploads current/playlist.m3u, current/us-guide.xml.gz and status.json to the prerelease tagged
-"iptv-cache" in Zwyft/stremio-autoplay-tv (an asset with the same name is replaced). The app
+Uploads current/playlist.m3u, current/us-guide.xml.gz, current/us-guide-extra.xml.gz and status.json
+to the prerelease tagged "iptv-cache" in Zwyft/stremio-autoplay-tv (an asset with the same name is
+replaced). The app
 loads that copy on any network:
   https://github.com/Zwyft/stremio-autoplay-tv/releases/download/iptv-cache/playlist.m3u
 The release is a prerelease on purpose: the app's own update check skips prereleases, and the
@@ -13,9 +14,10 @@ repository's "Latest" release stays the app release. The GitHub Action
 guide) and then this script. The token comes from $GITHUB_TOKEN, or from the stored git
 credential for github.com (the same as scripts/github_release.py).
 
-Nothing is deleted or uploaded until playlist.m3u, us-guide.xml.gz and status.json are all there
-(non-empty) and status.json says the guide is in ("guide": true): a run whose guide download
-failed stops here and leaves the playlist and guide on GitHub as they are.
+Nothing is deleted or uploaded until playlist.m3u, us-guide.xml.gz, us-guide-extra.xml.gz and
+status.json are all there (non-empty) and status.json says both guides are in ("guide": true and
+"guide_extra": true): a run whose guide download failed stops here and leaves the playlist and
+guides on GitHub as they are.
 """
 import json
 import os
@@ -32,12 +34,15 @@ BODY = ("The public copy of the iptv-org channel list and the US TV guide for St
         "rebuilt daily by the IPTV cache workflow. A prerelease on purpose: it holds no app APK, "
         "and the app updates come from the other releases.\n\n"
         "- `playlist.m3u` - English channels of the offered countries, alive streams only, US first\n"
-        "- `us-guide.xml.gz` - the cached US TV guide (the playlist's `x-tvg-url`)\n"
+        "- `us-guide.xml.gz` - the cached US TV guide (the playlist's first `x-tvg-url` link)\n"
+        "- `us-guide-extra.xml.gz` - the second US guide from iptv-epg.org (the playlist's second "
+        "`x-tvg-url` link: the app uses it only for channels the first guide does not list)\n"
         "- `status.json` - channels, per-country counts, last update\n")
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = [
     (os.path.join(HERE, "current", "playlist.m3u"), "audio/x-mpegurl; charset=utf-8"),
     (os.path.join(HERE, "current", "us-guide.xml.gz"), "application/gzip"),
+    (os.path.join(HERE, "current", "us-guide-extra.xml.gz"), "application/gzip"),
     (os.path.join(HERE, "status.json"), "application/json"),
 ]
 
@@ -115,6 +120,8 @@ def check_files():
         sys.exit("status.json cannot be read (%s); nothing was deleted or uploaded (the copy on GitHub is unchanged)" % e)
     if not isinstance(status, dict) or status.get("guide") is not True:
         sys.exit("status.json says the guide download failed (guide: %r); nothing was deleted or uploaded (the copy on GitHub is unchanged)" % (status.get("guide") if isinstance(status, dict) else None,))
+    if status.get("guide_extra") is not True:
+        sys.exit("status.json says the iptv-epg.org guide failed (guide_extra: %r); nothing was deleted or uploaded (the copy on GitHub is unchanged)" % (status.get("guide_extra"),))
 
 
 def upload(rel, path, ctype):
@@ -143,6 +150,7 @@ def main():
         upload(rel, path, ctype)
     print("public playlist: https://github.com/%s/releases/download/%s/playlist.m3u" % (REPO, TAG))
     print("public guide:    https://github.com/%s/releases/download/%s/us-guide.xml.gz" % (REPO, TAG))
+    print("public extra:    https://github.com/%s/releases/download/%s/us-guide-extra.xml.gz" % (REPO, TAG))
 
 
 if __name__ == "__main__":
