@@ -34,7 +34,7 @@
 #define ANGEL_IMG_L "https://images.angelstudios.com/image/upload/c_limit,w_780,q_auto,f_jpg/"   /* 16:9 art, episode stills */
 #define ANGEL_IMG_G "https://images.angelstudios.com/image/upload/c_limit,w_300,q_auto,f_png/"   /* titles' logos */
 #define ANGEL_CK   "angel.free.v2"   /* the playable titles on disk */
-#define ANGEL_NEW  "angel.new.v1"    /* the New on Angel titles on disk */
+#define ANGEL_NEW  "angel.new.v2"    /* the New on Angel titles on disk (with their length) */
 #define ANGEL_KEEP 43200             /* a list on disk: 12 h */
 #define ANGEL_TTL  900               /* a title's links asked again after 15 min */
 #define ANGEL_ID   160
@@ -53,7 +53,7 @@ static const struct { const char *slug, *page; } GUILD_SRC[] = {
 #define Q_MOVIE "query($s: String!){ project(slug: $s){ title { __typename ... on ContentMovie { url duration } } trailers { name source { url(input: {segmentFormat: M4S}) } } } }"
 #define Q_SERIES "query($s: String!){ project(slug: $s){ seasons { episodes { seasonNumber episodeNumber name subtitle description duration releaseDate publiclyAvailableDate posterLandscapeCloudinaryPath source { url(input: {segmentFormat: M4S}) } } } } }"
 #define Q_NEW1 "{ projects { slug public title { __typename ... on ContentMovie { actionsToWatch { __typename ... on GuildAvailabilityAction { startDatetime } } } } } }"
-#define Q_NEW2(slug) "project(slug:\"" slug "\"){ title { __typename ... on ContentMovie { name description originalReleaseDate genres contentRatings { rating } posterCloudinaryPath ta: images(category: TITLE_ART) { aspect cloudinaryPath } bd: images(category: BACKDROP) { aspect cloudinaryPath } lg: images(category: LOGO) { aspect cloudinaryPath } } } }"
+#define Q_NEW2(slug) "project(slug:\"" slug "\"){ title { __typename ... on ContentMovie { name description originalReleaseDate duration genres contentRatings { rating } posterCloudinaryPath ta: images(category: TITLE_ART) { aspect cloudinaryPath } bd: images(category: BACKDROP) { aspect cloudinaryPath } lg: images(category: LOGO) { aspect cloudinaryPath } } } }"
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static cJSON *g_free; /* the playable titles of the Free collection, in the page's order */
@@ -263,6 +263,7 @@ static cJSON *new_list(void) {
       cJSON_AddStringToObject(o, "slug", ord[k + i].slug); cJSON_AddStringToObject(o, "kind", "movie"); cJSON_AddStringToObject(o, "name", name);
       cJSON_AddStringToObject(o, "desc", js_str(it, "description", ""));
       { const char *dt = js_str(it, "originalReleaseDate", ""); char yr[8] = ""; if (strlen(dt) >= 4) { memcpy(yr, dt, 4); yr[4] = 0; } cJSON_AddStringToObject(o, "year", yr); }
+      { double dur = js_num(it, "duration", 0); if (dur > 0) cJSON_AddNumberToObject(o, "dur", dur); }
       { cJSON *gj = cJSON_CreateArray(); cJSON_ArrayForEach(g, js_arr(it, "genres")) if (cJSON_IsString(g) && g->valuestring[0]) cJSON_AddItemToArray(gj, cJSON_CreateString(g->valuestring)); cJSON_AddItemToObject(o, "genres", gj); }
       { const char *rt = js_str(cJSON_GetArrayItem(js_arr(it, "contentRatings"), 0), "rating", ""); if (*rt) cJSON_AddStringToObject(o, "rating", rt); }
       { const cJSON *ta = js_arr(it, "ta"), *bd = js_arr(it, "bd"), *lg = js_arr(it, "lg");
@@ -350,12 +351,14 @@ static void add_pics(cJSON *m, const cJSON *it) {
 }
 static void add_genres(cJSON *m, const cJSON *it) { const cJSON *ga = js_arr(it, "genres"); if (ga && cJSON_GetArraySize(ga)) cJSON_AddItemToObject(m, "genres", cJSON_Duplicate(ga, 1)); }
 static void add_year(cJSON *m, const cJSON *it) { const char *yr = js_str(it, "year", ""); if (*yr) cJSON_AddStringToObject(m, "releaseInfo", yr); }
+static void runtime_fmt(double secs, char *out, size_t cap);
+static void add_runtime(cJSON *m, const cJSON *it) { double dur = js_num(it, "dur", 0); if (dur > 0) { char rt[32]; runtime_fmt(dur, rt, sizeof rt); cJSON_AddStringToObject(m, "runtime", rt); } }
 
 static cJSON *catalog_meta(const cJSON *it) {
   cJSON *m = cJSON_CreateObject(); char id[ANGEL_ID]; snprintf(id, sizeof id, "angel:%s", js_str(it, "slug", ""));
   cJSON_AddStringToObject(m, "id", id); cJSON_AddStringToObject(m, "type", js_str(it, "kind", "movie")); cJSON_AddStringToObject(m, "name", js_str(it, "name", id));
   add_pics(m, it); cJSON_AddStringToObject(m, "posterShape", "poster");
-  cJSON_AddStringToObject(m, "description", js_str(it, "desc", "")); add_year(m, it); add_genres(m, it);
+  cJSON_AddStringToObject(m, "description", js_str(it, "desc", "")); add_year(m, it); add_genres(m, it); add_runtime(m, it);
   return m;
 }
 static void parse_extra(const char *ex, char *genre, size_t gcap, int *skip) {
@@ -393,18 +396,28 @@ static void serve_meta(const char *type, const char *id, unsigned char **body, s
   if (!it || (type && *type && strcmp(type, !strcmp(js_str(it, "kind", ""), "series") ? "series" : "movie"))) { cJSON_AddNullToObject(out, "meta"); }
   else {
     series = !strcmp(js_str(it, "kind", ""), "series");
-    if (!proj_get(slug, series)) { cJSON_Delete(out); return; } /* the API didn't answer: not kept; asked again on the next visit */
-    cJSON *m = cJSON_CreateObject();
-    cJSON_AddStringToObject(m, "id", id); cJSON_AddStringToObject(m, "type", series ? "series" : "movie"); cJSON_AddStringToObject(m, "name", js_str(it, "name", slug));
-    add_pics(m, it); add_year(m, it); add_genres(m, it);
-    { const char *ds = js_str(it, "desc", ""); const char *rt = js_str(it, "rating", ""); if (*rt) cJSON_AddStringToObject(m, "contentRating", rt);
-      if (fromnew && !series && !g_proj.url[0]) { char db[1800]; snprintf(db, sizeof db, "%s%s%s", ds, *ds ? "\n\n" : "", src_page(slug) ? "On Angel Studios for Guild members. Plays free with ads from Fawesome here." : "On Angel Studios for Guild members. Only the trailer plays here."); cJSON_AddStringToObject(m, "description", db); }
-      else cJSON_AddStringToObject(m, "description", ds); }
-    if (!series) { if (g_proj.dur > 0) { char rt[32]; runtime_fmt(g_proj.dur, rt, sizeof rt); cJSON_AddStringToObject(m, "runtime", rt); } }
-    else {
-      cJSON *vs = cJSON_CreateArray(); const cJSON *v;
-      cJSON_ArrayForEach(v, g_proj.vids) { cJSON *d = cJSON_Duplicate(v, 1); if (!d) continue; cJSON_DeleteItemFromObjectCaseSensitive(d, "u"); cJSON_AddItemToArray(vs, d); }
-      cJSON_AddItemToObject(m, "videos", vs);
+    cJSON *m = NULL;
+    const char *ds = js_str(it, "desc", ""), *rt = js_str(it, "rating", "");
+    if (fromnew && !series) { /* a film of the New list: the list already holds every fact its title page shows (name, story, year,
+        genres, rating, pictures, length), so the page is made from it with no request to the Angel API: the row's titles
+        open at once on a slow line (the stream request asks the API for the trailer link) */
+      m = cJSON_CreateObject(); if (!m) { cJSON_Delete(out); return; }
+      cJSON_AddStringToObject(m, "id", id); cJSON_AddStringToObject(m, "type", "movie"); cJSON_AddStringToObject(m, "name", js_str(it, "name", slug));
+      add_pics(m, it); add_year(m, it); add_genres(m, it); add_runtime(m, it);
+      if (*rt) cJSON_AddStringToObject(m, "contentRating", rt);
+      { char db[1800]; snprintf(db, sizeof db, "%s%s%s", ds, *ds ? "\n\n" : "", src_page(slug) ? "On Angel Studios for Guild members. Plays free with ads from Fawesome here." : "On Angel Studios for Guild members. Only the trailer plays here."); cJSON_AddStringToObject(m, "description", db); }
+    } else {
+      if (!proj_get(slug, series)) { cJSON_Delete(out); return; } /* the API didn't answer: not kept; asked again on the next visit */
+      m = cJSON_CreateObject(); if (!m) { cJSON_Delete(out); return; }
+      cJSON_AddStringToObject(m, "id", id); cJSON_AddStringToObject(m, "type", series ? "series" : "movie"); cJSON_AddStringToObject(m, "name", js_str(it, "name", slug));
+      add_pics(m, it); add_year(m, it); add_genres(m, it);
+      if (*rt) cJSON_AddStringToObject(m, "contentRating", rt); cJSON_AddStringToObject(m, "description", ds);
+      if (!series) { if (g_proj.dur > 0) { char rs[32]; runtime_fmt(g_proj.dur, rs, sizeof rs); cJSON_AddStringToObject(m, "runtime", rs); } }
+      else {
+        cJSON *vs = cJSON_CreateArray(); const cJSON *v;
+        cJSON_ArrayForEach(v, g_proj.vids) { cJSON *d = cJSON_Duplicate(v, 1); if (!d) continue; cJSON_DeleteItemFromObjectCaseSensitive(d, "u"); cJSON_AddItemToArray(vs, d); }
+        cJSON_AddItemToObject(m, "videos", vs);
+      }
     }
     cJSON_AddItemToObject(out, "meta", m);
     cJSON_AddNumberToObject(out, "cacheMaxAge", 21600);

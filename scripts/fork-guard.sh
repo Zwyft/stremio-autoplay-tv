@@ -174,6 +174,8 @@ need_text app/src/core/angel.c "GuildAvailabilityAction" "New on Angel: the date
 need_text app/src/core/angel.c "carry-me-home" "New on Angel: Carry Me Home kept in the row"
 need_text app/src/core/angel.c "fawesome.tv" "New on Angel: a Guild film's free source (Fawesome)"
 need_text app/src/core/angel.c "trailers { name source" "New on Angel: a Guild film's trailer from Angel"
+need_text app/src/core/angel.c "angel.new.v2" "New on Angel: the row's films kept with their length"
+need_text app/src/core/angel.c "originalReleaseDate duration" "New on Angel: the film length asked with the row"
 
 need_absent app/assets/i18n "English only: no translation files"
 

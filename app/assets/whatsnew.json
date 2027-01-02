@@ -1,6 +1,11 @@
 {
-  "version": "1.2.22",
+  "version": "1.2.23",
   "items": [
+    {
+      "icon": "wn_best",
+      "title": "Angel titles open faster",
+      "text": "The New on Angel titles show their full page at once: their details and length come with the row itself, with no request to Angel for each title. On a slow line the details no longer wait."
+    },
     {
       "icon": "wn_best",
       "title": "Angel TV: free titles and New on Angel",
@@ -52,5 +57,5 @@
       "text": "Settings › Account shows who is signed in, with a Log out row under it."
     }
   ],
-  "note": "From Stremio Origin 1.2 to 1.2.22. Also: starts on Home, English only, subtitles off by default."
+  "note": "From Stremio Origin 1.2 to 1.2.23. Also: starts on Home, English only, subtitles off by default."
 }
